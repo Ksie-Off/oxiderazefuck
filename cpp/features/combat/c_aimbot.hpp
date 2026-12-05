@@ -15,10 +15,8 @@ extern aimbot_settings aimbot_cfg;
 
 class c_aimbot {
 public:
-    static void initialize();
     static void update();
     static void draw_fov();
-    static void on_mouse_look_update(void* mouse_look);
 };
 
 #endif // C_AIMBOT_HPP

@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <cstring>
 
-#include "../../hooks/dobby.h"
 #include "../../interface/rendering/imgui/imgui.h"
 #include "../../sdk/base/c_base.hpp"
 #include "../../sdk/camera/c_camera.hpp"
@@ -12,8 +11,10 @@
 
 aimbot_settings aimbot_cfg;
 
-static bool hook_installed = false;
-static void (*original_mouse_look_update)(void*) = nullptr;
+static bool valid_ptr(const void* ptr)
+{
+    return ptr && (reinterpret_cast<uintptr_t>(ptr) % 8) == 0;
+}
 
 static bool find_target(Vector3& target)
 {
@@ -51,7 +52,7 @@ static bool find_target(Vector3& target)
 
 static void apply_aim(void* mouse_look)
 {
-    if (!mouse_look || !base || !base->unity_base)
+    if (!valid_ptr(mouse_look) || !base || !base->unity_base)
         return;
 
     Vector3 target;
@@ -59,7 +60,7 @@ static void apply_aim(void* mouse_look)
         return;
 
     void* look_root = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(mouse_look) + 0x20);
-    if (!look_root)
+    if (!valid_ptr(look_root))
         return;
 
     c_camera* camera = c_camera::get_main();
@@ -87,14 +88,13 @@ static void apply_aim(void* mouse_look)
     *reinterpret_cast<Vector2*>(reinterpret_cast<uintptr_t>(mouse_look) + 0x48) = Vector2(yaw, pitch);
 }
 
-static void apply_no_recoil()
+static void apply_no_recoil(c_player* local)
 {
-    c_player* local = c_player::get_local();
-    if (!local->valid())
+    if (!local || !local->valid())
         return;
 
     void* weapons = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(local->instance) + 0x148);
-    if (!weapons)
+    if (!valid_ptr(weapons))
         return;
 
     int count = *reinterpret_cast<int*>(reinterpret_cast<uintptr_t>(weapons) + 0x18);
@@ -102,13 +102,19 @@ static void apply_no_recoil()
         return;
 
     void** data = reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(weapons) + 0x20);
+    if (!valid_ptr(data))
+        return;
+
     for (int i = 0; i < count; ++i) {
         void* weapon = data[i];
-        if (!weapon)
+        if (!valid_ptr(weapon))
             continue;
 
         void* klass = *reinterpret_cast<void**>(weapon);
-        const char* class_name = klass ? *reinterpret_cast<const char**>(reinterpret_cast<uintptr_t>(klass) + 0x10) : nullptr;
+        if (!valid_ptr(klass))
+            continue;
+
+        const char* class_name = *reinterpret_cast<const char**>(reinterpret_cast<uintptr_t>(klass) + 0x10);
         if (class_name && strcmp(class_name, "FPHitscan") == 0) {
             *reinterpret_cast<float*>(reinterpret_cast<uintptr_t>(weapon) + 0xBC) = 0.0f;
             *reinterpret_cast<float*>(reinterpret_cast<uintptr_t>(weapon) + 0xC0) = 0.0f;
@@ -116,50 +122,27 @@ static void apply_no_recoil()
     }
 }
 
-static void hook_mouse_look_update(void* self)
-{
-    if (original_mouse_look_update)
-        original_mouse_look_update(self);
-
-    if (!aimbot_cfg.enabled)
-        return;
-
-    c_player* local = c_player::get_local();
-    if (!local->valid())
-        return;
-
-    void* local_mouse_look = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(local->instance) + 0x70);
-    if (self != local_mouse_look)
-        return;
-
-    apply_aim(self);
-}
-
-void c_aimbot::initialize()
-{
-    if (!base || !base->unity_base)
-        return;
-
-    void* target = reinterpret_cast<void*>(base->unity_base + 0x1E20810);
-    hook_installed = DobbyHook(target, reinterpret_cast<void*>(hook_mouse_look_update), reinterpret_cast<void**>(&original_mouse_look_update)) == 0;
-}
-
 void c_aimbot::update()
 {
     if (!base || !base->unity_base)
         return;
 
-    if (aimbot_cfg.no_recoil)
-        apply_no_recoil();
+    if (!aimbot_cfg.enabled && !aimbot_cfg.no_recoil)
+        return;
 
-    if (aimbot_cfg.enabled && !hook_installed) {
-        c_player* local = c_player::get_local();
-        if (local->valid()) {
-            void* mouse_look = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(local->instance) + 0x70);
-            if (mouse_look)
-                apply_aim(mouse_look);
-        }
-    }
+    c_player* local = c_player::get_local();
+    if (!local || !local->valid() || !local->is_alive())
+        return;
+
+    if (aimbot_cfg.no_recoil)
+        apply_no_recoil(local);
+
+    if (!aimbot_cfg.enabled)
+        return;
+
+    void* mouse_look = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(local->instance) + 0x70);
+    if (valid_ptr(mouse_look))
+        apply_aim(mouse_look);
 }
 
 void c_aimbot::draw_fov()
@@ -170,9 +153,4 @@ void c_aimbot::draw_fov()
     ImGuiIO& io = ImGui::GetIO();
     ImVec2 center(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
     ImGui::GetBackgroundDrawList()->AddCircle(center, aimbot_cfg.fov, IM_COL32(255, 255, 255, 120), 64, 1.5f);
-}
-
-void c_aimbot::on_mouse_look_update(void* mouse_look)
-{
-    hook_mouse_look_update(mouse_look);
 }

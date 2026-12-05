@@ -4,6 +4,11 @@
 
 #import <UIKit/UIKit.h>
 
+static bool valid_ptr(const void* ptr)
+{
+    return ptr && (reinterpret_cast<uintptr_t>(ptr) % 8) == 0;
+}
+
 c_camera::c_camera() : instance(nullptr) {}
 
 c_camera::c_camera(void* instance) : instance(instance) {}
@@ -29,27 +34,30 @@ c_camera* c_camera::get_main()
 
     auto get_world_camera = reinterpret_cast<void*(*)()>(base->unity_base + 0x1E4F818);
     void* camera_manager = get_world_camera();
-    if (camera_manager)
+    if (valid_ptr(camera_manager))
         camera.instance = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(camera_manager) + 0x18);
 
-    if (!camera.instance) {
+    if (!valid_ptr(camera.instance)) {
         auto get_main_camera = reinterpret_cast<void*(*)()>(base->unity_base + 0x350AADC);
         camera.instance = get_main_camera();
     }
+
+    if (!valid_ptr(camera.instance))
+        camera.instance = nullptr;
 
     return &camera;
 }
 
 Vector3 c_camera::get_position() const
 {
-    if (!instance || !base || !base->unity_base)
+    if (!valid_ptr(instance) || !base || !base->unity_base)
         return Vector3();
 
     auto get_transform = reinterpret_cast<void*(*)(void*)>(base->unity_base + 0x352F234);
     auto get_position = reinterpret_cast<Vector3(*)(void*)>(base->unity_base + 0x3539614);
 
     void* transform = get_transform(instance);
-    if (!transform)
+    if (!valid_ptr(transform))
         return Vector3();
 
     return get_position(transform);
@@ -57,7 +65,7 @@ Vector3 c_camera::get_position() const
 
 bool c_camera::world_to_screen(const Vector3& world, Vector2& screen) const
 {
-    if (!instance || !base || !base->unity_base)
+    if (!valid_ptr(instance) || !base || !base->unity_base)
         return false;
 
     auto world_to_screen_point = reinterpret_cast<Vector3(*)(void*, Vector3)>(base->unity_base + 0x350A570);

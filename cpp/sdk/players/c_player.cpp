@@ -12,14 +12,19 @@ static T game_fn(uintptr_t rva)
     return reinterpret_cast<T>(base->unity_base + rva);
 }
 
+static bool valid_ptr(const void* ptr)
+{
+    return ptr && (reinterpret_cast<uintptr_t>(ptr) % 8) == 0;
+}
+
 static std::string il2cpp_string_to_utf8(void* str)
 {
     std::string result;
-    if (!str)
+    if (!valid_ptr(str))
         return result;
 
     int32_t length = *reinterpret_cast<int32_t*>(reinterpret_cast<uintptr_t>(str) + 0x10);
-    if (length <= 0)
+    if (length <= 0 || length > 4096)
         return result;
 
     const uint16_t* chars = reinterpret_cast<const uint16_t*>(reinterpret_cast<uintptr_t>(str) + 0x14);
@@ -58,21 +63,21 @@ static std::string il2cpp_string_to_utf8(void* str)
 
 static Vector3 transform_get_position(void* transform)
 {
-    if (!transform)
+    if (!valid_ptr(transform))
         return Vector3();
     return game_fn<Vector3(*)(void*)>(0x3539614)(transform);
 }
 
 static void* component_get_transform(void* component)
 {
-    if (!component)
+    if (!valid_ptr(component))
         return nullptr;
     return game_fn<void*(*)(void*)>(0x352F234)(component);
 }
 
 static std::string object_get_name(void* object)
 {
-    if (!object)
+    if (!valid_ptr(object))
         return std::string();
     return il2cpp_string_to_utf8(game_fn<void*(*)(void*)>(0x35338C0)(object));
 }
@@ -101,7 +106,7 @@ static bool is_bone_name(const std::string& name)
 
 static void collect_bones(void* transform, void* matched_parent, std::vector<std::pair<void*, void*>>& segments, int depth)
 {
-    if (!transform || depth > 16)
+    if (!valid_ptr(transform) || depth > 16)
         return;
 
     int child_count = game_fn<int(*)(void*)>(0x353B120)(transform);
@@ -110,7 +115,7 @@ static void collect_bones(void* transform, void* matched_parent, std::vector<std
 
     for (int i = 0; i < child_count; ++i) {
         void* child = game_fn<void*(*)(void*, int)>(0x353B567)(transform, i);
-        if (!child)
+        if (!valid_ptr(child))
             continue;
 
         void* next_parent = matched_parent;
@@ -160,14 +165,14 @@ bool c_player::is_local() const
 
 bool c_player::is_alive() const
 {
-    if (!instance || !base || !base->unity_base)
+    if (!valid_ptr(instance) || !base || !base->unity_base)
         return false;
     return game_fn<bool(*)(void*)>(0x1E60088)(instance);
 }
 
 std::string c_player::get_name() const
 {
-    if (!instance || !base || !base->unity_base)
+    if (!valid_ptr(instance) || !base || !base->unity_base)
         return std::string();
 
     std::string name = il2cpp_string_to_utf8(game_fn<void*(*)(void*)>(0x1E62790)(instance));
@@ -179,7 +184,7 @@ std::string c_player::get_name() const
 
 float c_player::get_health() const
 {
-    if (!instance || !base || !base->unity_base)
+    if (!valid_ptr(instance) || !base || !base->unity_base)
         return 0.0f;
 
     void* vitals = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0xB0);
@@ -191,11 +196,11 @@ float c_player::get_health() const
 
 float c_player::get_max_health() const
 {
-    if (!instance)
+    if (!valid_ptr(instance))
         return 0.0f;
 
     void* vitals = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0xB0);
-    if (!vitals)
+    if (!valid_ptr(vitals))
         return 0.0f;
 
     return *reinterpret_cast<float*>(reinterpret_cast<uintptr_t>(vitals) + 0x80);
@@ -203,7 +208,7 @@ float c_player::get_max_health() const
 
 Vector3 c_player::get_position() const
 {
-    if (!instance || !base || !base->unity_base)
+    if (!valid_ptr(instance) || !base || !base->unity_base)
         return Vector3();
 
     return transform_get_position(component_get_transform(instance));
@@ -211,11 +216,11 @@ Vector3 c_player::get_position() const
 
 Vector3 c_player::get_head_position() const
 {
-    if (!instance || !base || !base->unity_base)
+    if (!valid_ptr(instance) || !base || !base->unity_base)
         return Vector3();
 
     void* controller = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0x60);
-    if (controller) {
+    if (valid_ptr(controller)) {
         void* head = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(controller) + 0x68);
         Vector3 position = transform_get_position(head);
         if (!position.empty())
@@ -223,7 +228,7 @@ Vector3 c_player::get_head_position() const
     }
 
     void* inventory = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0x98);
-    if (inventory) {
+    if (valid_ptr(inventory)) {
         void* head = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(inventory) + 0x98);
         Vector3 position = transform_get_position(head);
         if (!position.empty())
@@ -248,13 +253,13 @@ std::vector<std::pair<Vector3, Vector3>> c_player::get_skeleton() const
 {
     std::vector<std::pair<Vector3, Vector3>> result;
 
-    if (!instance || !base || !base->unity_base)
+    if (!valid_ptr(instance) || !base || !base->unity_base)
         return result;
 
     void* character_model = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0x110);
-    void* model = character_model ? *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(character_model) + 0x18) : nullptr;
+    void* model = valid_ptr(character_model) ? *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(character_model) + 0x18) : nullptr;
 
-    if (model) {
+    if (valid_ptr(model)) {
         for (auto& segment : get_cached_bones(model)) {
             Vector3 from = transform_get_position(segment.first);
             Vector3 to = transform_get_position(segment.second);
@@ -267,8 +272,8 @@ std::vector<std::pair<Vector3, Vector3>> c_player::get_skeleton() const
         return result;
 
     void* vitals = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0xB0);
-    void* hitboxes = vitals ? *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(vitals) + 0x90) : nullptr;
-    if (!hitboxes)
+    void* hitboxes = valid_ptr(vitals) ? *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(vitals) + 0x90) : nullptr;
+    if (!valid_ptr(hitboxes))
         return result;
 
     int count = *reinterpret_cast<int*>(reinterpret_cast<uintptr_t>(hitboxes) + 0x18);
@@ -276,12 +281,14 @@ std::vector<std::pair<Vector3, Vector3>> c_player::get_skeleton() const
         return result;
 
     void** data = reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(hitboxes) + 0x20);
+    if (!valid_ptr(data))
+        return result;
     Vector3 head, chest, leg, foot;
     bool has_head = false, has_chest = false, has_leg = false, has_foot = false;
 
     for (int i = 0; i < count; ++i) {
         void* hitbox = data[i];
-        if (!hitbox)
+        if (!valid_ptr(hitbox))
             continue;
 
         int area = *reinterpret_cast<int*>(reinterpret_cast<uintptr_t>(hitbox) + 0x40);
@@ -321,6 +328,8 @@ c_player* c_player::get_local()
     }
 
     local.instance = game_fn<void*(*)()>(0x1E4F508)();
+    if (!valid_ptr(local.instance))
+        local.instance = nullptr;
     return &local;
 }
 
@@ -332,17 +341,17 @@ std::vector<c_player> c_player::get_all()
         return players;
 
     void* enumerable = game_fn<void*(*)()>(0x1E6503C)();
-    if (!enumerable)
+    if (!valid_ptr(enumerable))
         return players;
 
     void* enumerator = game_fn<void*(*)(void*)>(0x1E6BBD0)(enumerable);
-    if (!enumerator)
+    if (!valid_ptr(enumerator))
         enumerator = enumerable;
 
     int guard = 0;
     while (game_fn<bool(*)(void*)>(0x1E6B860)(enumerator) && guard++ < 512) {
         void* player = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(enumerator) + 0x18);
-        if (player)
+        if (valid_ptr(player))
             players.emplace_back(player);
     }
 

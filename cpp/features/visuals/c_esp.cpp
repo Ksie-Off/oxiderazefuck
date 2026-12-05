@@ -14,6 +14,10 @@ void c_esp::draw()
     if (!esp_cfg.enabled)
         return;
 
+    c_player* local = c_player::get_local();
+    if (!local || !local->valid() || !local->is_alive())
+        return;
+
     c_camera* camera = c_camera::get_main();
     if (!camera->valid())
         return;

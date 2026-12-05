@@ -142,7 +142,7 @@ static bool MenDeal = true;
             {
 
                 ImGui::Begin("imgui base", &MenDeal);
-                ImGui::Text("UnityFramework addr - %d", (int)base->unity_base);
+                ImGui::Text("UnityFramework addr - %p", (void*)(base ? base->unity_base : 0));
 
                 if (ImGui::BeginTabBar("##tabs"))
                 {
@@ -196,7 +196,6 @@ static bool MenDeal = true;
 void start_thread()
 {
     base = new c_base();
-    c_aimbot::initialize();
 }
 
 void __attribute__((constructor)) initialize() {
