@@ -163,6 +163,7 @@ static bool MenDeal = true;
                         ImGui::Checkbox("Health", &esp_cfg.health);
                         ImGui::Checkbox("Distance", &esp_cfg.distance);
                         ImGui::Checkbox("Skeleton", &esp_cfg.skeleton);
+                        ImGui::SliderFloat("Max distance", &esp_cfg.max_distance, 50.0f, 2000.0f, "%.0f m");
                         ImGui::EndTabItem();
                     }
 

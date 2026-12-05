@@ -83,70 +83,117 @@ static std::string object_get_name(void* object)
     return il2cpp_string_to_utf8(game_fn<void*(*)(void*)>(0x35338C0)(object));
 }
 
-static bool is_bone_name(const std::string& name)
+struct player_bones {
+    void* model = nullptr;
+    void* hips = nullptr;
+    void* spine = nullptr;
+    void* spine1 = nullptr;
+    void* spine2 = nullptr;
+    void* neck = nullptr;
+    void* head = nullptr;
+    void* shoulder_l = nullptr;
+    void* arm_l = nullptr;
+    void* forearm_l = nullptr;
+    void* hand_l = nullptr;
+    void* shoulder_r = nullptr;
+    void* arm_r = nullptr;
+    void* forearm_r = nullptr;
+    void* hand_r = nullptr;
+    void* upleg_l = nullptr;
+    void* leg_l = nullptr;
+    void* foot_l = nullptr;
+    void* toe_l = nullptr;
+    void* upleg_r = nullptr;
+    void* leg_r = nullptr;
+    void* foot_r = nullptr;
+    void* toe_r = nullptr;
+};
+
+static void scan_bones(void* transform, player_bones& bones, int depth, int& budget)
 {
-    static const char* keywords[] = {
-        "head", "neck", "spine", "chest", "pelvis", "hip", "shoulder",
-        "upperarm", "lowerarm", "forearm", "hand", "thigh", "calf",
-        "knee", "foot", "toe", "leg"
-    };
-
-    std::string lower = name;
-    for (char& c : lower) {
-        if (c >= 'A' && c <= 'Z')
-            c = (char)(c - 'A' + 'a');
-    }
-
-    for (const char* keyword : keywords) {
-        if (lower.find(keyword) != std::string::npos)
-            return true;
-    }
-
-    return false;
-}
-
-static void collect_bones(void* transform, void* matched_parent, std::vector<std::pair<void*, void*>>& segments, int depth)
-{
-    if (!valid_ptr(transform) || depth > 16)
+    if (!valid_ptr(transform) || depth > 40 || budget <= 0)
         return;
 
+    --budget;
+
+    std::string name = object_get_name(transform);
+
+    if (name == "Hips")
+        bones.hips = transform;
+    else if (name == "Spine")
+        bones.spine = transform;
+    else if (name == "Spine1")
+        bones.spine1 = transform;
+    else if (name == "Spine2")
+        bones.spine2 = transform;
+    else if (name == "Neck")
+        bones.neck = transform;
+    else if (name == "Head")
+        bones.head = transform;
+    else if (name == "Shoulder.L")
+        bones.shoulder_l = transform;
+    else if (name == "Arm.L")
+        bones.arm_l = transform;
+    else if (name == "ForeArm.L")
+        bones.forearm_l = transform;
+    else if (name == "Hand.L")
+        bones.hand_l = transform;
+    else if (name == "Shoulder.R")
+        bones.shoulder_r = transform;
+    else if (name == "Arm.R")
+        bones.arm_r = transform;
+    else if (name == "ForeArm.R")
+        bones.forearm_r = transform;
+    else if (name == "Hand.R")
+        bones.hand_r = transform;
+    else if (name == "UpLeg.L")
+        bones.upleg_l = transform;
+    else if (name == "Leg.L")
+        bones.leg_l = transform;
+    else if (name == "Foot.L")
+        bones.foot_l = transform;
+    else if (name == "ToeBase.L")
+        bones.toe_l = transform;
+    else if (name == "UpLeg.R")
+        bones.upleg_r = transform;
+    else if (name == "Leg.R")
+        bones.leg_r = transform;
+    else if (name == "Foot.R")
+        bones.foot_r = transform;
+    else if (name == "ToeBase.R")
+        bones.toe_r = transform;
+
     int child_count = game_fn<int(*)(void*)>(0x353B120)(transform);
-    if (child_count <= 0 || child_count > 256)
+    if (child_count <= 0 || child_count > 200)
         return;
 
     for (int i = 0; i < child_count; ++i) {
         void* child = game_fn<void*(*)(void*, int)>(0x353B5A8)(transform, i);
-        if (!valid_ptr(child))
-            continue;
-
-        void* next_parent = matched_parent;
-        if (is_bone_name(object_get_name(child))) {
-            if (matched_parent)
-                segments.push_back({ matched_parent, child });
-            next_parent = child;
-        }
-
-        collect_bones(child, next_parent, segments, depth + 1);
+        if (valid_ptr(child))
+            scan_bones(child, bones, depth + 1, budget);
     }
 }
 
-static std::vector<std::pair<void*, void*>>& get_cached_bones(void* model)
+static const player_bones* get_bones(void* player_instance)
 {
-    static std::vector<std::pair<void*, void*>> empty;
-    static std::unordered_map<void*, std::vector<std::pair<void*, void*>>> cache;
+    static std::unordered_map<void*, player_bones> cache;
 
-    auto it = cache.find(model);
-    if (it != cache.end())
-        return it->second;
+    void* character_model = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(player_instance) + 0x110);
+    void* model = valid_ptr(character_model) ? *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(character_model) + 0x18) : nullptr;
 
-    int model_children = game_fn<int(*)(void*)>(0x353B120)(model);
-    if (model_children <= 0)
-        return empty;
+    auto it = cache.find(player_instance);
+    if (it != cache.end() && it->second.model == model)
+        return &it->second;
 
-    std::vector<std::pair<void*, void*>> segments;
-    collect_bones(model, nullptr, segments, 0);
+    player_bones bones;
+    bones.model = model;
 
-    return cache.emplace(model, std::move(segments)).first->second;
+    if (valid_ptr(model)) {
+        int budget = 800;
+        scan_bones(model, bones, 0, budget);
+    }
+
+    return &(cache[player_instance] = bones);
 }
 
 c_player::c_player() : instance(nullptr) {}
@@ -233,18 +280,9 @@ Vector3 c_player::get_head_position() const
     if (!valid_ptr(instance) || !base || !base->unity_base)
         return Vector3();
 
-    void* controller = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0x60);
-    if (valid_ptr(controller)) {
-        void* head = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(controller) + 0x68);
-        Vector3 position = transform_get_position(head);
-        if (!position.empty())
-            return position;
-    }
-
-    void* inventory = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0x98);
-    if (valid_ptr(inventory)) {
-        void* head = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(inventory) + 0x98);
-        Vector3 position = transform_get_position(head);
+    const player_bones* bones = get_bones(instance);
+    if (bones && valid_ptr(bones->head)) {
+        Vector3 position = transform_get_position(bones->head);
         if (!position.empty())
             return position;
     }
@@ -270,64 +308,45 @@ std::vector<std::pair<Vector3, Vector3>> c_player::get_skeleton() const
     if (!valid_ptr(instance) || !base || !base->unity_base)
         return result;
 
-    void* character_model = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0x110);
-    void* model = valid_ptr(character_model) ? *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(character_model) + 0x18) : nullptr;
-
-    if (valid_ptr(model)) {
-        for (auto& segment : get_cached_bones(model)) {
-            Vector3 from = transform_get_position(segment.first);
-            Vector3 to = transform_get_position(segment.second);
-            if (!from.empty() && !to.empty())
-                result.push_back({ from, to });
-        }
-    }
-
-    if (!result.empty())
+    const player_bones* bones = get_bones(instance);
+    if (!bones)
         return result;
 
-    void* vitals = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0xB0);
-    void* hitboxes = valid_ptr(vitals) ? *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(vitals) + 0x90) : nullptr;
-    if (!valid_ptr(hitboxes))
-        return result;
+    auto add_segment = [&result](void* from_transform, void* to_transform) {
+        if (!valid_ptr(from_transform) || !valid_ptr(to_transform))
+            return;
 
-    int count = *reinterpret_cast<int*>(reinterpret_cast<uintptr_t>(hitboxes) + 0x18);
-    if (count <= 0 || count > 64)
-        return result;
+        Vector3 from = transform_get_position(from_transform);
+        Vector3 to = transform_get_position(to_transform);
+        if (!from.empty() && !to.empty())
+            result.push_back({ from, to });
+    };
 
-    void** data = reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(hitboxes) + 0x20);
-    if (!valid_ptr(data))
-        return result;
-    Vector3 head, chest, leg, foot;
-    bool has_head = false, has_chest = false, has_leg = false, has_foot = false;
+    add_segment(bones->hips, bones->spine);
+    add_segment(bones->spine, bones->spine1);
+    add_segment(bones->spine1, bones->spine2);
+    add_segment(bones->spine2, bones->neck);
+    add_segment(bones->neck, bones->head);
 
-    for (int i = 0; i < count; ++i) {
-        void* hitbox = data[i];
-        if (!valid_ptr(hitbox))
-            continue;
+    add_segment(bones->spine2, bones->shoulder_l);
+    add_segment(bones->shoulder_l, bones->arm_l);
+    add_segment(bones->arm_l, bones->forearm_l);
+    add_segment(bones->forearm_l, bones->hand_l);
 
-        int area = *reinterpret_cast<int*>(reinterpret_cast<uintptr_t>(hitbox) + 0x40);
-        Vector3 position = transform_get_position(component_get_transform(hitbox));
-        if (position.empty())
-            continue;
+    add_segment(bones->spine2, bones->shoulder_r);
+    add_segment(bones->shoulder_r, bones->arm_r);
+    add_segment(bones->arm_r, bones->forearm_r);
+    add_segment(bones->forearm_r, bones->hand_r);
 
-        switch (area) {
-            case 0: head = position; has_head = true; break;
-            case 1: chest = position; has_chest = true; break;
-            case 2: leg = position; has_leg = true; break;
-            case 3: foot = position; has_foot = true; break;
-            default: break;
-        }
-    }
+    add_segment(bones->hips, bones->upleg_l);
+    add_segment(bones->upleg_l, bones->leg_l);
+    add_segment(bones->leg_l, bones->foot_l);
+    add_segment(bones->foot_l, bones->toe_l);
 
-    if (!has_head)
-        head = get_head_position();
-
-    if (has_chest && has_head)
-        result.push_back({ chest, head });
-    if (has_chest && has_leg)
-        result.push_back({ chest, leg });
-    if (has_leg && has_foot)
-        result.push_back({ leg, foot });
+    add_segment(bones->hips, bones->upleg_r);
+    add_segment(bones->upleg_r, bones->leg_r);
+    add_segment(bones->leg_r, bones->foot_r);
+    add_segment(bones->foot_r, bones->toe_r);
 
     return result;
 }
@@ -368,8 +387,18 @@ std::vector<c_player> c_player::get_all()
 
     auto now = std::chrono::steady_clock::now();
     if (cached_klass == local_klass && !cached_players.empty() &&
-        now - cached_at < std::chrono::milliseconds(50))
-        return cached_players;
+        now - cached_at < std::chrono::milliseconds(20)) {
+        bool still_valid = true;
+        for (auto& cached_player : cached_players) {
+            if (!valid_ptr(cached_player.instance) ||
+                *reinterpret_cast<void**>(cached_player.instance) != local_klass) {
+                still_valid = false;
+                break;
+            }
+        }
+        if (still_valid)
+            return cached_players;
+    }
 
     void* type = game_fn<void*(*)(void*)>(0x2D93AF8)(local->instance);
     if (valid_ptr(type)) {

@@ -7,8 +7,9 @@ struct esp_settings {
     bool health;
     bool distance;
     bool skeleton;
+    float max_distance;
 
-    esp_settings() : enabled(false), name(true), health(true), distance(true), skeleton(false) {}
+    esp_settings() : enabled(false), name(true), health(true), distance(true), skeleton(false), max_distance(500.0f) {}
 };
 
 extern esp_settings esp_cfg;
