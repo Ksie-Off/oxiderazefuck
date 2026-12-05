@@ -127,10 +127,15 @@ void c_esp::draw_debug()
         ImGui::Text("  camPos: %.1f %.1f %.1f pixel: %dx%d", camera_position.x, camera_position.y, camera_position.z,
                     get_pixel_width(camera->instance), get_pixel_height(camera->instance));
 
-        if (local_instance) {
+        auto get_transform = reinterpret_cast<void*(*)(void*)>(base->unity_base + 0x352F234);
+        auto get_forward = reinterpret_cast<Vector3(*)(void*)>(base->unity_base + 0x3539B44);
+
+        void* camera_transform = get_transform(camera->instance);
+        if (debug_ptr_ok(camera_transform)) {
+            Vector3 test_point = camera_position + get_forward(camera_transform) * 10.0f;
             Vector2 screen;
-            bool projected = camera->world_to_screen(local->get_head_position(), screen);
-            ImGui::Text("  w2s(local head): %s %.1f %.1f", projected ? "ok" : "FAIL", screen.x, screen.y);
+            bool projected = camera->world_to_screen(test_point, screen);
+            ImGui::Text("  w2s(cam+10fwd): %s %.1f %.1f", projected ? "ok" : "FAIL", screen.x, screen.y);
         }
     }
 

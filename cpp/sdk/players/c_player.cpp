@@ -1,5 +1,6 @@
 #include "c_player.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <unordered_map>
@@ -348,25 +349,65 @@ c_player* c_player::get_local()
 
 std::vector<c_player> c_player::get_all()
 {
+    static std::vector<c_player> cached_players;
+    static std::chrono::steady_clock::time_point cached_at;
+    static void* cached_klass = nullptr;
+
     std::vector<c_player> players;
 
     if (!base || !base->unity_base)
         return players;
 
-    void* enumerable = game_fn<void*(*)()>(0x1E6503C)();
-    if (!valid_ptr(enumerable))
+    c_player* local = get_local();
+    if (!local || !local->valid())
         return players;
 
-    void* enumerator = game_fn<void*(*)(void*)>(0x1E6BBD0)(enumerable);
-    if (!valid_ptr(enumerator))
-        enumerator = enumerable;
+    void* local_klass = *reinterpret_cast<void**>(local->instance);
+    if (!valid_ptr(local_klass))
+        return players;
 
-    int guard = 0;
-    while (game_fn<bool(*)(void*)>(0x1E6B860)(enumerator) && guard++ < 512) {
-        void* player = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(enumerator) + 0x18);
-        if (valid_ptr(player))
-            players.emplace_back(player);
+    auto now = std::chrono::steady_clock::now();
+    if (cached_klass == local_klass && !cached_players.empty() &&
+        now - cached_at < std::chrono::milliseconds(50))
+        return cached_players;
+
+    void* type = game_fn<void*(*)(void*)>(0x2D93AF8)(local->instance);
+    if (valid_ptr(type)) {
+        void* array = game_fn<void*(*)(void*)>(0x353440C)(type);
+        if (valid_ptr(array)) {
+            uintptr_t count = *reinterpret_cast<uintptr_t*>(reinterpret_cast<uintptr_t>(array) + 0x18);
+            if (count > 0 && count <= 512) {
+                void** items = reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(array) + 0x20);
+                for (uintptr_t i = 0; i < count; ++i) {
+                    void* player = items[i];
+                    if (!valid_ptr(player))
+                        continue;
+                    if (*reinterpret_cast<void**>(player) == local_klass)
+                        players.emplace_back(player);
+                }
+            }
+        }
     }
+
+    if (players.empty()) {
+        void* enumerable = game_fn<void*(*)()>(0x1E6503C)();
+        if (valid_ptr(enumerable)) {
+            void* enumerator = game_fn<void*(*)(void*)>(0x1E6BBD0)(enumerable);
+            if (!valid_ptr(enumerator))
+                enumerator = enumerable;
+
+            int guard = 0;
+            while (game_fn<bool(*)(void*)>(0x1E6B860)(enumerator) && guard++ < 512) {
+                void* player = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(enumerator) + 0x18);
+                if (valid_ptr(player))
+                    players.emplace_back(player);
+            }
+        }
+    }
+
+    cached_klass = local_klass;
+    cached_players = players;
+    cached_at = now;
 
     return players;
 }
