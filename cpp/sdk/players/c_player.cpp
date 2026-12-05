@@ -229,14 +229,67 @@ bool c_player::is_alive() const
 
 std::string c_player::get_name() const
 {
-    if (!valid_ptr(instance) || !base || !base->unity_base)
+    if (!valid_ptr(instance))
         return std::string();
 
-    std::string name = il2cpp_string_to_utf8(game_fn<void*(*)(void*)>(0x1E62790)(instance));
-    if (name.empty())
-        name = il2cpp_string_to_utf8(game_fn<void*(*)(void*)>(0x1E628A0)(instance));
+    void* handler = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0x78);
+    if (valid_ptr(handler)) {
+        std::string name = il2cpp_string_to_utf8(*reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(handler) + 0x80));
+        if (!name.empty())
+            return name;
+    }
+
+    std::string name = il2cpp_string_to_utf8(*reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0x170));
+    if (!name.empty())
+        return name;
+
+    void* nicklabel = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0x120);
+    if (valid_ptr(nicklabel)) {
+        name = il2cpp_string_to_utf8(*reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(nicklabel) + 0xA0));
+        if (!name.empty())
+            return name;
+
+        void* text = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(nicklabel) + 0x30);
+        if (valid_ptr(text))
+            name = il2cpp_string_to_utf8(*reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(text) + 0xD8));
+    }
 
     return name;
+}
+
+std::string c_player::get_weapon_name() const
+{
+    if (!valid_ptr(instance))
+        return std::string();
+
+    void* handler = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0x78);
+    if (!valid_ptr(handler))
+        return std::string();
+
+    void* equipped = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(handler) + 0x158);
+    if (!valid_ptr(equipped))
+        return std::string();
+
+    void* item = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(equipped) + 0x20);
+    if (!valid_ptr(item))
+        return std::string();
+
+    void* data = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(item) + 0x28);
+    if (!valid_ptr(data))
+        return std::string();
+
+    void* phrase = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(data) + 0x20);
+    if (valid_ptr(phrase)) {
+        std::string name = il2cpp_string_to_utf8(*reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(phrase) + 0x18));
+        if (!name.empty())
+            return name;
+
+        name = il2cpp_string_to_utf8(*reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(phrase) + 0x10));
+        if (!name.empty())
+            return name;
+    }
+
+    return il2cpp_string_to_utf8(*reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(data) + 0x10));
 }
 
 float c_player::get_health() const

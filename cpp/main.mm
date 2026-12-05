@@ -28,6 +28,21 @@ static bool MenDeal = true;
     ImGuiIO& io = ImGui::GetIO(); (void)io;
     ImGui::StyleColorsClassic(); 
     ImFont* font = io.Fonts->AddFontFromMemoryCompressedTTF((void*)Honkai_compressed_data, Honkai_compressed_size, 45.0f, NULL, io.Fonts->GetGlyphRangesDefault());
+
+    const char* system_fonts[] = {
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/System/Library/Fonts/HelveticaNeue.ttc",
+        "/System/Library/Fonts/CoreUI/SFUIText-Regular.otf",
+        "/System/Library/Fonts/Core/SFUIText-Regular.otf",
+        "/System/Library/Fonts/SFUIText-Regular.otf",
+        NULL
+    };
+    for (int i = 0; system_fonts[i] != NULL && c_esp::esp_font == NULL; ++i) {
+        ImFont* esp_font = io.Fonts->AddFontFromFileTTF(system_fonts[i], 15.0f, NULL, io.Fonts->GetGlyphRangesCyrillic());
+        if (esp_font)
+            c_esp::esp_font = esp_font;
+    }
+
     ImGui_ImplMetal_Init(_device);
     return self;
 }
@@ -128,6 +143,7 @@ static bool MenDeal = true;
             ImGui::NewFrame();
 
             c_aimbot::update();
+            c_movement::update();
             
             ImFont* font = ImGui::GetFont();
             font->Scale = 15.f / font->FontSize;
@@ -160,10 +176,18 @@ static bool MenDeal = true;
                     {
                         ImGui::Checkbox("Enable ESP", &esp_cfg.enabled);
                         ImGui::Checkbox("Name", &esp_cfg.name);
+                        ImGui::Checkbox("Weapon", &esp_cfg.weapon);
                         ImGui::Checkbox("Health", &esp_cfg.health);
                         ImGui::Checkbox("Distance", &esp_cfg.distance);
                         ImGui::Checkbox("Skeleton", &esp_cfg.skeleton);
                         ImGui::SliderFloat("Max distance", &esp_cfg.max_distance, 50.0f, 2000.0f, "%.0f m");
+                        ImGui::EndTabItem();
+                    }
+
+                    if (ImGui::BeginTabItem("Movement"))
+                    {
+                        ImGui::Checkbox("Crouch speed", &movement_cfg.crouch_speed_enabled);
+                        ImGui::SliderFloat("Speed", &movement_cfg.crouch_speed, 1.0f, 100.0f, "%.0f");
                         ImGui::EndTabItem();
                     }
 

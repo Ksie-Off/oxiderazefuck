@@ -52,15 +52,11 @@ static bool find_target(Vector3& target)
 
 static void apply_aim(void* mouse_look)
 {
-    if (!valid_ptr(mouse_look) || !base || !base->unity_base)
+    if (!valid_ptr(mouse_look))
         return;
 
     Vector3 target;
     if (!find_target(target))
-        return;
-
-    void* look_root = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(mouse_look) + 0x20);
-    if (!valid_ptr(look_root))
         return;
 
     c_camera* camera = c_camera::get_main();
@@ -71,21 +67,26 @@ static void apply_aim(void* mouse_look)
     if (desired.empty())
         return;
 
-    auto get_forward = reinterpret_cast<Vector3(*)(void*)>(base->unity_base + 0x3539B44);
-    auto set_rotation = reinterpret_cast<void(*)(void*, Quaternion)>(base->unity_base + 0x35398CC);
-    auto look_rotation = reinterpret_cast<Quaternion(*)(Vector3, Vector3)>(base->unity_base + 0x35280E8);
+    float desired_pitch = -asinf(desired.y) * 57.29578f;
+    float desired_yaw = atan2f(desired.x, desired.z) * 57.29578f;
 
-    Vector3 current = get_forward(look_root);
+    float* look_angles = reinterpret_cast<float*>(reinterpret_cast<uintptr_t>(mouse_look) + 0x48);
+
+    float current_pitch = look_angles[0];
+    float current_yaw = look_angles[1];
+
+    float delta_yaw = desired_yaw - current_yaw;
+    if (delta_yaw > 180.0f)
+        delta_yaw -= 360.0f;
+    else if (delta_yaw < -180.0f)
+        delta_yaw += 360.0f;
+
+    float delta_pitch = desired_pitch - current_pitch;
+
     float alpha = aimbot_cfg.smooth > 1.0f ? 1.0f / aimbot_cfg.smooth : 1.0f;
-    Vector3 blended = (current * (1.0f - alpha) + desired * alpha).normalized();
-    if (blended.empty())
-        return;
 
-    set_rotation(look_root, look_rotation(blended, Vector3(0.0f, 1.0f, 0.0f)));
-
-    float yaw = atan2f(blended.x, blended.z) * 57.29578f;
-    float pitch = -asinf(blended.y) * 57.29578f;
-    *reinterpret_cast<Vector2*>(reinterpret_cast<uintptr_t>(mouse_look) + 0x48) = Vector2(yaw, pitch);
+    look_angles[0] = current_pitch + delta_pitch * alpha;
+    look_angles[1] = current_yaw + delta_yaw * alpha;
 }
 
 static void apply_no_recoil(c_player* local)

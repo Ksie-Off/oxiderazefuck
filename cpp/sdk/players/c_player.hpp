@@ -19,6 +19,7 @@ public:
     bool is_alive() const;
 
     std::string get_name() const;
+    std::string get_weapon_name() const;
     float get_health() const;
     float get_max_health() const;
 
