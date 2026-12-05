@@ -1,0 +1,7 @@
+.theos/
+packages/
+dump.cs
+__MACOSX/
+1.txt
+.DS_Store
+*.deb

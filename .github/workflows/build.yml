@@ -1,0 +1,56 @@
+name: Build tweak
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          brew install ldid xz
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+          echo "$HOME/theos/bin" >> "$GITHUB_PATH"
+
+      - name: Setup Theos
+        run: |
+          git clone --recursive --depth=1 https://github.com/theos/theos.git "$THEOS"
+          git clone --depth=1 https://github.com/theos/sdks.git /tmp/theos-sdks
+          mkdir -p "$THEOS/sdks"
+          cp -R /tmp/theos-sdks/iPhoneOS*.sdk "$THEOS/sdks/"
+
+      - name: Build
+        run: make package FINALPACKAGE=1
+
+      - name: Collect outputs
+        run: |
+          DYLIB=$(find .theos -name "imguibase.dylib" | head -n1)
+          echo "dylib: $DYLIB"
+          cp "$DYLIB" imguibase.dylib
+          ls -la imguibase.dylib packages/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: imguibase-dylib
+          path: imguibase.dylib
+
+      - name: Commit dylib
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f imguibase.dylib
+          if git diff --cached --quiet; then
+            echo "No dylib changes"
+          else
+            git commit -m "Build imguibase.dylib [skip ci]"
+            git push
+          fi

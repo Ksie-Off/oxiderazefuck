@@ -1,0 +1,8 @@
+Package: com.imgui.base
+Name: ImGui Base
+Depends: mobilesubstrate
+Version: 1.0
+Architecture: iphoneos-arm64
+Description: ImGui Base Menu
+Maintainer: fanta
+Author: fanta
