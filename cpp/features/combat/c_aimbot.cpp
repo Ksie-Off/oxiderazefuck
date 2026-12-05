@@ -131,7 +131,7 @@ void c_aimbot::update()
         return;
 
     c_player* local = c_player::get_local();
-    if (!local || !local->valid() || !local->is_alive())
+    if (!local || !local->valid())
         return;
 
     if (aimbot_cfg.no_recoil)

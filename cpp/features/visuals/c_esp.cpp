@@ -1,13 +1,20 @@
 #include "c_esp.hpp"
 
+#include <cstdint>
 #include <cstdio>
 #include <string>
 
 #include "../../interface/rendering/imgui/imgui.h"
+#include "../../sdk/base/c_base.hpp"
 #include "../../sdk/camera/c_camera.hpp"
 #include "../../sdk/players/c_player.hpp"
 
 esp_settings esp_cfg;
+
+static bool debug_ptr_ok(const void* ptr)
+{
+    return ptr && (reinterpret_cast<uintptr_t>(ptr) % 8) == 0;
+}
 
 void c_esp::draw()
 {
@@ -15,7 +22,7 @@ void c_esp::draw()
         return;
 
     c_player* local = c_player::get_local();
-    if (!local || !local->valid() || !local->is_alive())
+    if (!local || !local->valid())
         return;
 
     c_camera* camera = c_camera::get_main();
@@ -65,5 +72,83 @@ void c_esp::draw()
                 draw_list->AddLine(ImVec2(from.x, from.y), ImVec2(to.x, to.y), IM_COL32(255, 255, 255, 200), 1.5f);
             }
         }
+    }
+}
+
+void c_esp::draw_debug()
+{
+    if (!base || !base->unity_base) {
+        ImGui::Text("base: null");
+        return;
+    }
+
+    ImGui::Text("base: %p", (void*)base->unity_base);
+
+    c_player* local = c_player::get_local();
+    void* local_instance = local ? local->instance : nullptr;
+
+    ImGui::Text("local: %p alive=%d hp=%.0f", local_instance,
+                local_instance ? (int)local->is_alive() : 0,
+                local_instance ? local->get_health() : 0.0f);
+
+    if (local_instance) {
+        void* handler = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(local_instance) + 0x78);
+        void* health_value = debug_ptr_ok(handler) ? *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(handler) + 0x88) : nullptr;
+        void* camera_manager = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(local_instance) + 0x118);
+        void* camera_instance = debug_ptr_ok(camera_manager) ? *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(camera_manager) + 0x18) : nullptr;
+
+        Vector3 position = local->get_position();
+        Vector3 head = local->get_head_position();
+
+        ImGui::Text("  handler: %p healthValue: %p", handler, health_value);
+        ImGui::Text("  pos: %.1f %.1f %.1f", position.x, position.y, position.z);
+        ImGui::Text("  head: %.1f %.1f %.1f", head.x, head.y, head.z);
+        ImGui::Text("  camMgr: %p cam: %p", camera_manager, camera_instance);
+    }
+
+    auto get_world_camera = reinterpret_cast<void*(*)()>(base->unity_base + 0x1E4F818);
+    auto get_main_camera = reinterpret_cast<void*(*)()>(base->unity_base + 0x350AADC);
+
+    void* world_camera_manager = get_world_camera();
+    void* world_camera_instance = debug_ptr_ok(world_camera_manager) ? *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(world_camera_manager) + 0x18) : nullptr;
+    void* main_camera_instance = get_main_camera();
+
+    ImGui::Text("WorldCamera: %p cam: %p", world_camera_manager, world_camera_instance);
+    ImGui::Text("Camera.main: %p", main_camera_instance);
+
+    c_camera* camera = c_camera::get_main();
+    ImGui::Text("active camera: %p", camera->instance);
+
+    if (camera->valid()) {
+        auto get_pixel_width = reinterpret_cast<int(*)(void*)>(base->unity_base + 0x3509C94);
+        auto get_pixel_height = reinterpret_cast<int(*)(void*)>(base->unity_base + 0x3509CD4);
+
+        Vector3 camera_position = camera->get_position();
+        ImGui::Text("  camPos: %.1f %.1f %.1f pixel: %dx%d", camera_position.x, camera_position.y, camera_position.z,
+                    get_pixel_width(camera->instance), get_pixel_height(camera->instance));
+
+        if (local_instance) {
+            Vector2 screen;
+            bool projected = camera->world_to_screen(local->get_head_position(), screen);
+            ImGui::Text("  w2s(local head): %s %.1f %.1f", projected ? "ok" : "FAIL", screen.x, screen.y);
+        }
+    }
+
+    std::vector<c_player> players = c_player::get_all();
+    ImGui::Text("players: %d", (int)players.size());
+
+    int index = 0;
+    for (auto& player : players) {
+        if (index >= 6)
+            break;
+
+        std::string name = player.get_name();
+        Vector2 screen;
+        bool projected = camera->valid() && camera->world_to_screen(player.get_head_position(), screen);
+
+        ImGui::Text("[%d] %p alive=%d hp=%.0f w2s=%s %.0f,%.0f %s",
+                    index, player.instance, (int)player.is_alive(), player.get_health(),
+                    projected ? "ok" : "FAIL", screen.x, screen.y, name.c_str());
+        ++index;
     }
 }

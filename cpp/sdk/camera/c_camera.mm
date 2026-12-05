@@ -1,6 +1,7 @@
 #include "c_camera.hpp"
 
 #include "../base/c_base.hpp"
+#include "../players/c_player.hpp"
 
 #import <UIKit/UIKit.h>
 
@@ -32,10 +33,19 @@ c_camera* c_camera::get_main()
     if (!base || !base->unity_base)
         return &camera;
 
-    auto get_world_camera = reinterpret_cast<void*(*)()>(base->unity_base + 0x1E4F818);
-    void* camera_manager = get_world_camera();
-    if (valid_ptr(camera_manager))
-        camera.instance = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(camera_manager) + 0x18);
+    c_player* local = c_player::get_local();
+    if (local && local->valid()) {
+        void* local_camera_manager = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(local->instance) + 0x118);
+        if (valid_ptr(local_camera_manager))
+            camera.instance = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(local_camera_manager) + 0x18);
+    }
+
+    if (!valid_ptr(camera.instance)) {
+        auto get_world_camera = reinterpret_cast<void*(*)()>(base->unity_base + 0x1E4F818);
+        void* camera_manager = get_world_camera();
+        if (valid_ptr(camera_manager))
+            camera.instance = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(camera_manager) + 0x18);
+    }
 
     if (!valid_ptr(camera.instance)) {
         auto get_main_camera = reinterpret_cast<void*(*)()>(base->unity_base + 0x350AADC);

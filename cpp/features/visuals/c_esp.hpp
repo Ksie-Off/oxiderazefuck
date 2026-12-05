@@ -16,6 +16,7 @@ extern esp_settings esp_cfg;
 class c_esp {
 public:
     static void draw();
+    static void draw_debug();
 };
 
 #endif // C_ESP_HPP

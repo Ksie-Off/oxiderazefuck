@@ -136,7 +136,7 @@ static bool MenDeal = true;
             CGFloat y = (([UIApplication sharedApplication].windows[0].rootViewController.view.frame.size.height) - 300) / 2;
             
             ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSize(ImVec2(400, 300), ImGuiCond_FirstUseEver); 
+            ImGui::SetNextWindowSize(ImVec2(560, 420), ImGuiCond_FirstUseEver); 
             
             if (MenDeal)
             {
@@ -168,6 +168,11 @@ static bool MenDeal = true;
 
                     ImGui::EndTabBar();
                 }
+
+                ImGui::Separator();
+
+                if (ImGui::CollapsingHeader("Debug"))
+                    c_esp::draw_debug();
 
                 ImGui::End();
             }

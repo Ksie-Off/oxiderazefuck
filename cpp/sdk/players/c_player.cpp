@@ -114,7 +114,7 @@ static void collect_bones(void* transform, void* matched_parent, std::vector<std
         return;
 
     for (int i = 0; i < child_count; ++i) {
-        void* child = game_fn<void*(*)(void*, int)>(0x353B567)(transform, i);
+        void* child = game_fn<void*(*)(void*, int)>(0x353B5A8)(transform, i);
         if (!valid_ptr(child))
             continue;
 
@@ -165,9 +165,18 @@ bool c_player::is_local() const
 
 bool c_player::is_alive() const
 {
-    if (!valid_ptr(instance) || !base || !base->unity_base)
+    if (!valid_ptr(instance))
         return false;
-    return game_fn<bool(*)(void*)>(0x1E60088)(instance);
+
+    void* handler = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0x78);
+    if (!valid_ptr(handler))
+        return false;
+
+    void* health_value = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(handler) + 0x88);
+    if (!valid_ptr(health_value))
+        return false;
+
+    return *reinterpret_cast<float*>(reinterpret_cast<uintptr_t>(health_value) + 0x20) > 0.0f;
 }
 
 std::string c_player::get_name() const
@@ -184,14 +193,18 @@ std::string c_player::get_name() const
 
 float c_player::get_health() const
 {
-    if (!valid_ptr(instance) || !base || !base->unity_base)
+    if (!valid_ptr(instance))
         return 0.0f;
 
-    void* vitals = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0xB0);
-    if (!vitals)
+    void* handler = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(instance) + 0x78);
+    if (!valid_ptr(handler))
         return 0.0f;
 
-    return game_fn<float(*)(void*)>(0x1E62998)(instance);
+    void* health_value = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(handler) + 0x88);
+    if (!valid_ptr(health_value))
+        return 0.0f;
+
+    return *reinterpret_cast<float*>(reinterpret_cast<uintptr_t>(health_value) + 0x20);
 }
 
 float c_player::get_max_health() const
