@@ -168,11 +168,6 @@ uint64_t g_last_local_sync = 0;
 uint64_t g_last_player_refresh = 0;
 uint64_t g_last_frame = 0;
 
-std::mutex g_debug_mutex;
-game_debug_info g_debug;
-std::mutex g_note_mutex;
-std::string g_note;
-
 std::map<std::string, void*> g_type_cache;
 std::map<std::string, void*> g_type_handles;
 std::map<std::string, void*> g_tag_strings;
@@ -276,52 +271,6 @@ void refresh_players()
     g_players.swap(fresh);
 }
 
-void update_debug()
-{
-    static uint64_t simulation_time = 0;
-    static int simulation_value = 0;
-
-    uint64_t time = now_ms();
-    if (g_local_player && time - simulation_time >= 1000) {
-        simulation_time = time;
-        simulation_value = c_game::simulation_frame();
-    }
-
-    game_debug_info info;
-    info.hooks_ready = g_ready.load();
-    info.image_base = image();
-    info.local_player = g_local_player;
-    info.camera = nullptr;
-    info.alive_players = 0;
-    info.snapshot_players = 0;
-    info.simulation_frame = simulation_value;
-
-    if (g_local_player) {
-        void* manager = ptr_field(g_local_player, off::PM_CAMERA_MANAGER);
-        if (c_mem::is_object(manager)) {
-            void* camera_ptr = ptr_field(manager, off::CAMERA_MANAGER_CAMERA);
-            if (c_mem::is_object(camera_ptr))
-                info.camera = camera_ptr;
-        }
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(g_players_mutex);
-        info.players = (int)g_players.size();
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(g_note_mutex);
-        info.note = g_note;
-    }
-
-    std::lock_guard<std::mutex> lock(g_debug_mutex);
-    game_debug_info old = g_debug;
-    if (info.note.empty())
-        info.note = old.note;
-    g_debug = info;
-}
-
 void frame_tick()
 {
     uint64_t time = now_ms();
@@ -331,7 +280,7 @@ void frame_tick()
         g_last_local_sync = time;
     }
 
-    if (time - g_last_player_refresh >= 1000) {
+    if (aimbot_cfg.enabled && time - g_last_player_refresh >= 250) {
         refresh_players();
         g_last_player_refresh = time;
     }
@@ -344,7 +293,6 @@ void frame_tick()
 
     c_aimbot::on_frame(local);
     c_esp::game_tick();
-    update_debug();
 }
 
 void timer_tick(void*)
@@ -384,8 +332,6 @@ void c_game::start()
         dispatch_source_set_event_handler_f(timer, timer_tick);
         dispatch_resume(timer);
     }
-
-    update_debug_note("ready");
 }
 
 void c_game::set_screen_size(float width, float height)
@@ -764,53 +710,6 @@ bool c_game::teleport_local(const Vector3& position)
     return true;
 }
 
-int c_game::simulation_frame()
-{
-    if (!image())
-        return 0;
-
-    void* klass = il2cpp_class("SimulationHelper", "");
-    if (!klass)
-        klass = il2cpp_class("SimulationHelper", nullptr);
-
-    if (klass && g_api.class_get_field_from_name && g_api.field_static_get_value) {
-        void* field_ptr = g_api.class_get_field_from_name(klass, "FrameCount");
-        if (field_ptr) {
-            int frame = 0;
-            g_api.field_static_get_value(field_ptr, &frame);
-            if (frame > 0)
-                return frame;
-        }
-    }
-
-    static void* simulation_instance = nullptr;
-    static uint64_t simulation_time = 0;
-    uint64_t time = now_ms();
-
-    if (!c_mem::is_object(simulation_instance) || time - simulation_time > 1000) {
-        simulation_time = time;
-        simulation_instance = nullptr;
-
-        std::vector<void*> objects;
-        if (find_objects("SimulationHelper", objects, false)) {
-            for (void* object : objects) {
-                if (c_mem::is_object(object)) {
-                    simulation_instance = object;
-                    break;
-                }
-            }
-        }
-    }
-
-    if (simulation_instance) {
-        int frame = 0;
-        if (field(simulation_instance, off::SIMULATION_FRAME_COUNT, frame) && frame > 0)
-            return frame;
-    }
-
-    return fn<int (*)()>(off::TIME_GET_FRAME_COUNT)();
-}
-
 float c_game::time_now()
 {
     if (!image())
@@ -1041,16 +940,4 @@ bool c_game::find_objects(const char* name, std::vector<void*>& out, bool includ
     }
 
     return !out.empty();
-}
-
-void c_game::update_debug_note(const char* note)
-{
-    std::lock_guard<std::mutex> lock(g_note_mutex);
-    g_note = note ? note : "";
-}
-
-game_debug_info c_game::debug_info()
-{
-    std::lock_guard<std::mutex> lock(g_debug_mutex);
-    return g_debug;
 }

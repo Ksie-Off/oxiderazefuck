@@ -7,18 +7,6 @@
 
 #include "../math/c_vector.hpp"
 
-struct game_debug_info {
-    bool hooks_ready = false;
-    uintptr_t image_base = 0;
-    void* local_player = nullptr;
-    void* camera = nullptr;
-    int players = 0;
-    int alive_players = 0;
-    int snapshot_players = 0;
-    int simulation_frame = 0;
-    std::string note;
-};
-
 class c_game {
 public:
     static bool ready();
@@ -51,7 +39,6 @@ public:
     static int player_weapon_id(void* player);
     static bool teleport_local(const Vector3& position);
 
-    static int simulation_frame();
     static float time_now();
 
     static void* component_transform(void* component);
@@ -65,9 +52,6 @@ public:
     static void* find_type(const char* name);
     static bool find_objects(const char* name, std::vector<void*>& out, bool include_inactive = true);
     static std::vector<void*> players_by_tag(const char* tag);
-
-    static void update_debug_note(const char* note);
-    static game_debug_info debug_info();
 };
 
 #endif

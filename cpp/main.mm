@@ -1,4 +1,5 @@
 #include "includes.hpp"
+#include "interface/rendering/imgui/opensans_cyrillic.hpp"
 
 
 #define kWidth  [UIScreen mainScreen].bounds.size.width
@@ -69,19 +70,9 @@ static bool MenDeal = false;
 
     ImFont* font = io.Fonts->AddFontFromMemoryCompressedTTF((void*)Honkai_compressed_data, Honkai_compressed_size, 45.0f, NULL, io.Fonts->GetGlyphRangesDefault());
 
-    const char* system_fonts[] = {
-        "/System/Library/Fonts/Helvetica.ttc",
-        "/System/Library/Fonts/HelveticaNeue.ttc",
-        "/System/Library/Fonts/CoreUI/SFUIText-Regular.otf",
-        "/System/Library/Fonts/Core/SFUIText-Regular.otf",
-        "/System/Library/Fonts/SFUIText-Regular.otf",
-        NULL
-    };
-    for (int i = 0; system_fonts[i] != NULL && c_esp::esp_font == NULL; ++i) {
-        ImFont* esp_font = io.Fonts->AddFontFromFileTTF(system_fonts[i], 15.0f, NULL, io.Fonts->GetGlyphRangesCyrillic());
-        if (esp_font)
-            c_esp::esp_font = esp_font;
-    }
+    ImFontConfig esp_font_cfg;
+    esp_font_cfg.FontDataOwnedByAtlas = false;
+    c_esp::esp_font = io.Fonts->AddFontFromMemoryTTF((void*)opensans_cyrillic_data, (int)opensans_cyrillic_size, 15.0f, &esp_font_cfg, io.Fonts->GetGlyphRangesCyrillic());
 
     ImGui_ImplMetal_Init(_device);
     return self;
@@ -233,6 +224,7 @@ static bool MenDeal = false;
 
             ImGui::Separator();
 
+            ImGui::PushID("aim");
             ImGui::Checkbox("Enable", &aimbot_cfg.enabled);
             ImGui::Checkbox("Show FOV", &aimbot_cfg.show_fov);
             ImGui::Checkbox("Bind", &aimbot_cfg.bind);
@@ -241,6 +233,7 @@ static bool MenDeal = false;
 
             const char* bind_modes[] = { "Hold", "Toggle" };
             ImGui::Combo("Mode", &aimbot_cfg.bind_mode, bind_modes, 2);
+            ImGui::PopID();
 
             ImGui::End();
         }

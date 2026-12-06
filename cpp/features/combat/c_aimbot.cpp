@@ -14,7 +14,7 @@ aimbot_settings aimbot_cfg;
 aimbot_settings::aimbot_settings()
     : enabled(false)
     , show_fov(false)
-    , bind(true)
+    , bind(false)
     , bind_mode(1)
     , fov(60.0f)
     , smooth(5.0f)

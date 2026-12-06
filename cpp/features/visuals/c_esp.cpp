@@ -55,10 +55,8 @@ std::mutex g_snapshot_mutex;
 std::shared_ptr<const esp_snapshot> g_snapshot;
 
 std::unordered_map<void*, name_cache_entry> g_name_cache;
-std::vector<void*> g_tag_players;
 
 uint64_t g_last_build = 0;
-uint64_t g_last_tag_scan = 0;
 uint64_t g_last_prune = 0;
 
 uint64_t now_ms()
@@ -98,30 +96,25 @@ void c_esp::game_tick()
         return;
 
     uint64_t time = now_ms();
-    if (time - g_last_build < 8)
+    if (time - g_last_build < 50)
         return;
     g_last_build = time;
 
-    if (time - g_last_tag_scan >= 250 || g_tag_players.empty()) {
-        g_tag_players = c_game::players_by_tag("Player");
-        g_last_tag_scan = time;
-    }
+    std::vector<void*> players = c_game::players_by_tag("Player");
 
     auto snapshot = std::make_shared<esp_snapshot>();
     c_game::get_screen_size(snapshot->screen_width, snapshot->screen_height);
 
-    void* local = c_game::cached_local();
-    if (!local)
-        local = c_game::local_player();
+    void* local = c_game::local_player();
     void* camera = c_game::camera();
 
     if (esp_cfg.enabled && local && camera && snapshot->screen_width > 1.0f && snapshot->screen_height > 1.0f) {
         Vector3 local_position = c_game::player_body(local);
 
         if (!local_position.empty()) {
-            snapshot->players.reserve(g_tag_players.size());
+            snapshot->players.reserve(players.size());
 
-            for (void* player : g_tag_players) {
+            for (void* player : players) {
                 if (player == local || !c_game::player_alive(player))
                     continue;
 
@@ -245,9 +238,7 @@ void c_esp::draw(float width, float height)
 void c_esp::reset()
 {
     g_name_cache.clear();
-    g_tag_players.clear();
     g_last_build = 0;
-    g_last_tag_scan = 0;
     g_last_prune = 0;
 
     auto snapshot = std::make_shared<esp_snapshot>();
