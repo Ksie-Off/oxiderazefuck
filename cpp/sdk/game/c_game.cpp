@@ -172,42 +172,6 @@ std::map<std::string, void*> g_type_cache;
 std::map<std::string, void*> g_type_handles;
 std::map<std::string, void*> g_tag_strings;
 std::map<std::string, void*> g_tag_handles;
-std::map<std::string, void*> g_class_cache;
-
-void* il2cpp_class(const char* name, const char* namespaze)
-{
-    if (!g_api.domain_get || !g_api.domain_get_assemblies || !g_api.assembly_get_image || !g_api.class_from_name)
-        return nullptr;
-
-    std::string key = std::string(namespaze ? namespaze : "") + "::" + name;
-    auto cached = g_class_cache.find(key);
-    if (cached != g_class_cache.end())
-        return cached->second;
-
-    void* klass = nullptr;
-    void* domain = g_api.domain_get();
-    size_t count = 0;
-    void** assemblies = g_api.domain_get_assemblies(domain, &count);
-
-    for (size_t i = 0; i < count && assemblies; ++i) {
-        void* assembly = assemblies[i];
-        if (!assembly)
-            continue;
-
-        void* image_ptr = g_api.assembly_get_image(assembly);
-        if (!image_ptr)
-            continue;
-
-        klass = g_api.class_from_name(image_ptr, namespaze, name);
-        if (klass)
-            break;
-    }
-
-    if (klass)
-        g_class_cache[key] = klass;
-
-    return klass;
-}
 
 void registry_clear()
 {
