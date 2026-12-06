@@ -7,6 +7,8 @@
 #define kScale [UIScreen mainScreen].scale
 
 static bool MenDeal = false;
+static uintptr_t g_bind_touch_id = 0;
+static bool g_bind_dragging = false;
 
 @interface OverlayMTKView : MTKView
 @end
@@ -81,6 +83,8 @@ static bool MenDeal = false;
 + (void)showChange:(BOOL)open
 {
     MenDeal = open;
+    g_bind_touch_id = 0;
+    g_bind_dragging = false;
     c_aimbot::set_bind_down(false);
     c_aimbot::set_bind_active(false);
 }
@@ -88,6 +92,8 @@ static bool MenDeal = false;
 + (void)toggleMenu
 {
     MenDeal = !MenDeal;
+    g_bind_touch_id = 0;
+    g_bind_dragging = false;
     c_aimbot::set_bind_down(false);
     c_aimbot::set_bind_active(false);
 }
@@ -116,32 +122,83 @@ static bool MenDeal = false;
     self.mtkView.clearColor = MTLClearColorMake(0, 0, 0, 0);
     self.mtkView.backgroundColor = [UIColor colorWithRed:0 green:0 blue:0 alpha:0];
     self.mtkView.clipsToBounds = YES;
+    self.mtkView.multipleTouchEnabled = YES;
+    self.mtkView.exclusiveTouch = NO;
+    self.view.multipleTouchEnabled = YES;
+    self.view.exclusiveTouch = NO;
 }
 
 #pragma mark - Interaction
 - (void)updateIOWithTouchEvent:(UIEvent *)event
 {
-    if (!MenDeal) {
-        BOOL inside = NO;
-        for (UITouch *touch in event.allTouches) {
-            if (touch.phase == UITouchPhaseEnded || touch.phase == UITouchPhaseCancelled)
-                continue;
+    CGFloat width = self.view.bounds.size.width;
+    CGFloat height = self.view.bounds.size.height;
 
+    if (!MenDeal) {
+        for (UITouch *touch in event.allTouches) {
+            uintptr_t touch_id = (uintptr_t)touch;
             CGPoint point = [touch locationInView:self.view];
-            if (c_aimbot::bind_hit((float)point.x, (float)point.y,
-                                   (float)self.view.bounds.size.width, (float)self.view.bounds.size.height)) {
-                inside = YES;
-                break;
+
+            if (touch.phase == UITouchPhaseBegan) {
+                if (c_aimbot::bind_hit((float)point.x, (float)point.y, (float)width, (float)height)) {
+                    g_bind_touch_id = touch_id;
+                    c_aimbot::set_bind_down(true);
+                }
+            } else if (touch.phase == UITouchPhaseMoved) {
+                if (touch_id == g_bind_touch_id) {
+                    c_aimbot::set_bind_down(c_aimbot::bind_hit((float)point.x, (float)point.y,
+                                                               (float)width, (float)height));
+                }
+            } else if (touch.phase == UITouchPhaseEnded || touch.phase == UITouchPhaseCancelled) {
+                if (touch_id == g_bind_touch_id) {
+                    g_bind_touch_id = 0;
+                    c_aimbot::set_bind_down(false);
+                }
             }
         }
 
-        c_aimbot::set_bind_down(inside);
+        return;
+    }
+
+    ImGuiIO &io = ImGui::GetIO();
+
+    for (UITouch *touch in event.allTouches) {
+        uintptr_t touch_id = (uintptr_t)touch;
+        CGPoint point = [touch locationInView:self.view];
+
+        if (touch.phase == UITouchPhaseBegan && !g_bind_dragging &&
+            c_aimbot::bind_hit((float)point.x, (float)point.y, (float)width, (float)height)) {
+            g_bind_touch_id = touch_id;
+            g_bind_dragging = true;
+            c_aimbot::set_bind_down(false);
+            c_aimbot::set_bind_active(false);
+            c_aimbot::set_bind_position((float)point.x, (float)point.y, (float)width, (float)height);
+            io.MouseDown[0] = false;
+            return;
+        }
+
+        if (touch.phase == UITouchPhaseMoved && touch_id == g_bind_touch_id) {
+            c_aimbot::set_bind_position((float)point.x, (float)point.y, (float)width, (float)height);
+            io.MouseDown[0] = false;
+            return;
+        }
+
+        if ((touch.phase == UITouchPhaseEnded || touch.phase == UITouchPhaseCancelled) &&
+            touch_id == g_bind_touch_id) {
+            g_bind_touch_id = 0;
+            g_bind_dragging = false;
+            io.MouseDown[0] = false;
+            return;
+        }
+    }
+
+    if (g_bind_dragging) {
+        io.MouseDown[0] = false;
         return;
     }
 
     UITouch *anyTouch = event.allTouches.anyObject;
     CGPoint touchLocation = [anyTouch locationInView:self.view];
-    ImGuiIO &io = ImGui::GetIO();
     io.MousePos = ImVec2(touchLocation.x, touchLocation.y);
 
     BOOL hasActiveTouch = NO;
@@ -209,10 +266,10 @@ static bool MenDeal = false;
         if (MenDeal)
         {
             CGFloat x = (([UIApplication sharedApplication].windows[0].rootViewController.view.frame.size.width) - 280) / 2;
-            CGFloat y = (([UIApplication sharedApplication].windows[0].rootViewController.view.frame.size.height) - 300) / 2;
+            CGFloat y = (([UIApplication sharedApplication].windows[0].rootViewController.view.frame.size.height) - 380) / 2;
 
             ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSize(ImVec2(280, 260), ImGuiCond_FirstUseEver);
+            ImGui::SetNextWindowSize(ImVec2(280, 380), ImGuiCond_FirstUseEver);
             ImGui::SetNextWindowSizeConstraints(ImVec2(220, 200), ImVec2(600, 800));
 
             ImGui::Begin("raze", &MenDeal);
@@ -233,17 +290,24 @@ static bool MenDeal = false;
 
             const char* bind_modes[] = { "Hold", "Toggle" };
             ImGui::Combo("Mode", &aimbot_cfg.bind_mode, bind_modes, 2);
+            ImGui::Checkbox("Magic Bullet", &aimbot_cfg.magic_bullet);
+            if (aimbot_cfg.magic_bullet)
+                ImGui::SliderFloat("Magic Dist", &aimbot_cfg.magic_distance, 10.0f, 500.0f, "%.0f");
             ImGui::PopID();
+
+            ImGui::Separator();
+
+            ImGui::Checkbox("Unlock FPS", &misc_cfg.unlock_fps);
 
             ImGui::End();
         }
 
         c_esp::draw(io.DisplaySize.x, io.DisplaySize.y);
 
-        if (!MenDeal) {
+        if (!MenDeal)
             c_aimbot::draw_fov(io.DisplaySize.x, io.DisplaySize.y);
-            c_aimbot::draw_bind(io.DisplaySize.x, io.DisplaySize.y);
-        }
+
+        c_aimbot::draw_bind(io.DisplaySize.x, io.DisplaySize.y);
 
         ImGui::Render();
         ImDrawData* draw_data = ImGui::GetDrawData();

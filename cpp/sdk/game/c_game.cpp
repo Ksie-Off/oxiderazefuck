@@ -16,6 +16,7 @@
 #include "../memory/c_mem.hpp"
 #include "../offsets.hpp"
 #include "../../features/combat/c_aimbot.hpp"
+#include "../../features/misc/c_misc.hpp"
 #include "../../features/visuals/c_esp.hpp"
 
 namespace {
@@ -244,7 +245,7 @@ void frame_tick()
         g_last_local_sync = time;
     }
 
-    if (aimbot_cfg.enabled && time - g_last_player_refresh >= 250) {
+    if ((aimbot_cfg.enabled || aimbot_cfg.magic_bullet) && time - g_last_player_refresh >= 250) {
         refresh_players();
         g_last_player_refresh = time;
     }
@@ -256,6 +257,7 @@ void frame_tick()
     void* local = g_local_player;
 
     c_aimbot::on_frame(local);
+    c_misc::on_tick();
     c_esp::game_tick();
 }
 
@@ -672,6 +674,60 @@ bool c_game::teleport_local(const Vector3& position)
 
     fn<void (*)(void*, Vector3)>(off::CC_TELEPORT_TO)(controller, position);
     return true;
+}
+
+int c_game::simulation_frame()
+{
+    static void* frame_field = nullptr;
+    static bool resolved = false;
+
+    if (!resolved) {
+        resolved = true;
+
+        if (g_api.domain_get && g_api.domain_get_assemblies && g_api.assembly_get_image &&
+            g_api.class_from_name && g_api.class_get_field_from_name) {
+            void* domain = g_api.domain_get();
+            size_t count = 0;
+            void** assemblies = g_api.domain_get_assemblies(domain, &count);
+
+            for (size_t i = 0; i < count && assemblies; ++i) {
+                void* assembly = assemblies[i];
+                if (!assembly)
+                    continue;
+
+                void* image_ptr = g_api.assembly_get_image(assembly);
+                if (!image_ptr)
+                    continue;
+
+                void* klass = g_api.class_from_name(image_ptr, "", "SimulationHelper");
+                if (!klass)
+                    klass = g_api.class_from_name(image_ptr, nullptr, "SimulationHelper");
+
+                if (klass) {
+                    frame_field = g_api.class_get_field_from_name(klass, "FrameCount");
+                    if (frame_field)
+                        break;
+                }
+            }
+        }
+    }
+
+    if (frame_field && g_api.field_static_get_value) {
+        int frame = 0;
+        g_api.field_static_get_value(frame_field, &frame);
+        if (frame > 0)
+            return frame;
+    }
+
+    return fn<int (*)()>(off::TIME_GET_FRAME_COUNT)();
+}
+
+void c_game::set_target_frame_rate(int fps)
+{
+    if (!image() || fps <= 0)
+        return;
+
+    fn<void (*)(int)>(off::APP_SET_TARGET_FRAME_RATE)(fps);
 }
 
 float c_game::time_now()

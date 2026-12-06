@@ -17,4 +17,5 @@
 #include "sdk/game/c_game.hpp"
 
 #include "features/combat/c_aimbot.hpp"
+#include "features/misc/c_misc.hpp"
 #include "features/visuals/c_esp.hpp"

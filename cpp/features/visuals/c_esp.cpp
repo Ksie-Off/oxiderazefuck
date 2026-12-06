@@ -96,7 +96,7 @@ void c_esp::game_tick()
         return;
 
     uint64_t time = now_ms();
-    if (time - g_last_build < 50)
+    if (time - g_last_build < 16)
         return;
     g_last_build = time;
 

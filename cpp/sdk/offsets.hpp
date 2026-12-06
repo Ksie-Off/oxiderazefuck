@@ -50,6 +50,7 @@ constexpr uintptr_t OBJECT_GET_TYPE = 0x2D93AF8;
 constexpr uintptr_t TYPE_GET_TYPE = 0x2D6B5CC;
 constexpr uintptr_t TIME_GET_TIME = 0x3536FC8;
 constexpr uintptr_t TIME_GET_FRAME_COUNT = 0x35371F0;
+constexpr uintptr_t APP_SET_TARGET_FRAME_RATE = 0x350802C;
 
 constexpr uintptr_t PM_CHARACTER_CONTROLLER = 0x60;
 constexpr uintptr_t PM_MOUSELOOK = 0x70;
