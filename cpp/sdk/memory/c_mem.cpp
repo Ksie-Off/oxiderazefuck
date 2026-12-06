@@ -1,19 +1,18 @@
 #include "c_mem.hpp"
 
 #include <mach/mach.h>
-#include <mach/mach_vm.h>
 
 bool c_mem::read(uintptr_t address, void* out, size_t size)
 {
     if (!address || !out || !size)
         return false;
 
-    mach_vm_size_t read_size = 0;
-    kern_return_t result = mach_vm_read_overwrite(mach_task_self(),
-                                                  (mach_vm_address_t)address,
-                                                  (mach_vm_size_t)size,
-                                                  (mach_vm_address_t)(uintptr_t)out,
-                                                  &read_size);
+    vm_size_t read_size = 0;
+    kern_return_t result = vm_read_overwrite(mach_task_self(),
+                                             (vm_address_t)address,
+                                             (vm_size_t)size,
+                                             (vm_address_t)(uintptr_t)out,
+                                             &read_size);
     return result == KERN_SUCCESS && read_size == size;
 }
 
@@ -22,10 +21,10 @@ bool c_mem::write(uintptr_t address, const void* data, size_t size)
     if (!address || !data || !size)
         return false;
 
-    kern_return_t result = mach_vm_write(mach_task_self(),
-                                         (mach_vm_address_t)address,
-                                         (vm_offset_t)(uintptr_t)data,
-                                         (mach_msg_type_number_t)size);
+    kern_return_t result = vm_write(mach_task_self(),
+                                    (vm_address_t)address,
+                                    (vm_address_t)(uintptr_t)data,
+                                    (mach_msg_type_number_t)size);
     return result == KERN_SUCCESS;
 }
 
