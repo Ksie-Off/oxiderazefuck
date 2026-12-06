@@ -19,7 +19,6 @@ extern farm_settings farm_cfg;
 class c_farm {
 public:
     static void on_frame(void* local);
-    static void on_mouse_update(void* mouse_look);
     static void reset();
     static void draw(float width, float height);
 };

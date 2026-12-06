@@ -5,13 +5,11 @@
 #include <cstdlib>
 #include <map>
 
-#include "../../hooks/dobby.h"
 #include "../../interface/rendering/imgui/imgui.h"
 #include "../../sdk/game/c_game.hpp"
 #include "../../sdk/math/c_vector.hpp"
 #include "../../sdk/memory/c_mem.hpp"
 #include "../../sdk/offsets.hpp"
-#include "../farm/c_farm.hpp"
 
 aimbot_settings aimbot_cfg;
 
@@ -21,12 +19,10 @@ aimbot_settings::aimbot_settings()
     , no_recoil(false)
     , aim_kill(false)
     , aim_tools(false)
-    , magic_bullet(false)
     , ignore_friends(false)
     , fov(600.0f)
     , smooth(1.0f)
     , aim_distance(210.0f)
-    , magic_distance(100.0f)
     , predict_ms(130.0f)
 {
 }
@@ -35,14 +31,6 @@ namespace {
 
 using cmd_verify_shot_t = void (*)(void*, int, bool, uint32_t, int, Vector3, Vector3, int);
 using cmd_verify_hit_t = void (*)(void*, int, bool, uint32_t, int, int);
-using mouselook_update_t = void (*)(void*);
-
-cmd_verify_shot_t g_orig_verify_shot = nullptr;
-cmd_verify_hit_t g_orig_verify_hit = nullptr;
-mouselook_update_t g_orig_mouselook_update = nullptr;
-bool g_shot_hooked = false;
-bool g_magic_installed = false;
-bool g_mouselook_installed = false;
 
 float g_next_fire = 0.0f;
 
@@ -65,14 +53,6 @@ void* ptr_field(const void* object, uintptr_t offset)
 void call_verify_shot(void* weapon, int weapon_id, bool hit, uint32_t target_id, int hitbox_id,
                       const Vector3& hit_point, const Vector3& direction, int frame)
 {
-    if (g_orig_verify_shot) {
-        g_orig_verify_shot(weapon, weapon_id, hit, target_id, hitbox_id, hit_point, direction, frame);
-        return;
-    }
-
-    if (g_shot_hooked)
-        return;
-
     uintptr_t image = c_game::image_base();
     if (!image)
         return;
@@ -83,11 +63,6 @@ void call_verify_shot(void* weapon, int weapon_id, bool hit, uint32_t target_id,
 
 void call_verify_hit(void* weapon, int weapon_id, bool hit, uint32_t target_id, int hitbox_id, int frame)
 {
-    if (g_orig_verify_hit) {
-        g_orig_verify_hit(weapon, weapon_id, hit, target_id, hitbox_id, frame);
-        return;
-    }
-
     uintptr_t image = c_game::image_base();
     if (!image)
         return;
@@ -256,14 +231,17 @@ bool apply_mouse_aim(void* mouse_look, const Vector3& target)
     if (length < 0.01f)
         return false;
 
-    float yaw = atan2f(direction.x, direction.z) * 57.29578f;
-    float pitch = -asinf(direction.y / length) * 57.29578f;
+    float desired_yaw = atan2f(direction.x, direction.z) * 57.29578f;
+    float desired_pitch = -asinf(direction.y / length) * 57.29578f;
 
     Vector2 current;
-    if (!c_mem::read((uintptr_t)mouse_look + off::ML_CURRENT_LOOK, current))
+    if (!c_mem::read((uintptr_t)mouse_look + off::ML_LOOK_ANGLES, current))
         return false;
 
-    float delta_yaw = yaw - current.x;
+    float current_pitch = current.x;
+    float current_yaw = current.y;
+
+    float delta_yaw = desired_yaw - current_yaw;
     if (delta_yaw > 180.0f)
         delta_yaw -= 360.0f;
     else if (delta_yaw < -180.0f)
@@ -272,142 +250,18 @@ bool apply_mouse_aim(void* mouse_look, const Vector3& target)
     float smooth = aimbot_cfg.smooth < 1.0f ? 1.0f : aimbot_cfg.smooth;
     float alpha = 1.0f / smooth;
 
-    yaw = current.x + delta_yaw * alpha;
-    pitch = current.y + (pitch - current.y) * alpha;
+    float pitch = current_pitch + (desired_pitch - current_pitch) * alpha;
+    float yaw = current_yaw + delta_yaw * alpha;
 
     if (pitch > 89.0f)
         pitch = 89.0f;
     else if (pitch < -89.0f)
         pitch = -89.0f;
 
-    Vector2 updated(yaw, pitch);
-    if (!c_mem::write((uintptr_t)mouse_look + off::ML_CURRENT_LOOK, &updated, sizeof(updated)))
-        return false;
-
-    float half_yaw = yaw * 0.00872665f;
-    float half_pitch = pitch * 0.00872665f;
-    float sy = sinf(half_yaw);
-    float cy = cosf(half_yaw);
-    float sx = sinf(half_pitch);
-    float cx = cosf(half_pitch);
-
-    void* player_root = ptr_field(mouse_look, off::ML_PLAYER_ROOT);
-    void* look_root = ptr_field(mouse_look, off::ML_LOOK_ROOT);
-
-    if (c_mem::is_object(player_root))
-        c_game::transform_set_rotation(player_root, Quaternion(0.0f, sy, 0.0f, cy));
-
-    if (c_mem::is_object(look_root))
-        c_game::transform_set_rotation(look_root, Quaternion(cy * sx, sy * cx, -sy * sx, cy * cx));
-
-    return true;
+    Vector2 updated(pitch, yaw);
+    return c_mem::write((uintptr_t)mouse_look + off::ML_LOOK_ANGLES, &updated, sizeof(updated));
 }
 
-void hook_cmd_verify_shot(void* weapon, int weapon_id, bool hit, uint32_t target_id, int hitbox_id,
-                          Vector3 hit_point, Vector3 direction, int frame_count)
-{
-    if (!aimbot_cfg.magic_bullet || !weapon) {
-        call_verify_shot(weapon, weapon_id, hit, target_id, hitbox_id, hit_point, direction, frame_count);
-        return;
-    }
-
-    void* local = c_game::cached_local();
-    int weapon_index = -1;
-    c_mem::read((uintptr_t)weapon + off::PLAYER_WEAPON_ID, weapon_index);
-
-    if (!local || weapon_index < 0) {
-        call_verify_shot(weapon, weapon_id, hit, target_id, hitbox_id, hit_point, direction, frame_count);
-        return;
-    }
-
-    Vector3 my_position = c_game::player_body(local);
-    Vector3 best_position;
-    void* best = find_nearest_body(local, aimbot_cfg.magic_distance, best_position);
-
-    uint32_t target = best ? c_game::player_net_id(best) : 0;
-    if (!best || !target) {
-        call_verify_shot(weapon, weapon_id, hit, target_id, hitbox_id, hit_point, direction, frame_count);
-        return;
-    }
-
-    int frame = c_game::simulation_frame();
-    Vector3 new_direction = best_position - my_position;
-
-    int roll = 1 + (rand() % 100);
-    if (roll <= 70) {
-        Vector3 point(best_position.x, best_position.y + 1.25f, best_position.z);
-        call_verify_shot(weapon, weapon_id, true, target, 2, point, new_direction, frame);
-    } else if (roll <= 95) {
-        Vector3 point(best_position.x, best_position.y + 0.5f, best_position.z);
-        call_verify_shot(weapon, weapon_id, true, target, 1, point, new_direction, frame);
-    } else {
-        Vector3 point(229229.0f, 99999.0f, 0.0f);
-        Vector3 zero;
-        call_verify_shot(weapon, weapon_id, false, (uint32_t)-999, 0, point, zero, frame);
-    }
-}
-
-void hook_mouselook_update(void* self)
-{
-    if (g_orig_mouselook_update)
-        g_orig_mouselook_update(self);
-
-    if (!self || !c_game::ready())
-        return;
-
-    void* local = c_game::cached_local();
-    if (!local || !c_game::player_alive(local))
-        return;
-
-    if (ptr_field(local, off::PM_MOUSELOOK) != self)
-        return;
-
-    if (aimbot_cfg.enabled) {
-        void* camera = c_game::camera();
-        Vector3 target;
-        if (camera && find_aim_target(local, camera, target) && apply_mouse_aim(self, target))
-            return;
-    }
-
-    c_farm::on_mouse_update(self);
-}
-
-void ensure_magic_hook()
-{
-    if (g_magic_installed)
-        return;
-
-    uintptr_t image = c_game::image_base();
-    if (!image)
-        return;
-
-    g_magic_installed = true;
-
-    void* shot = (void*)(image + off::PW_CMD_VERIFY_SHOT);
-    if (DobbyHook(shot, (void*)hook_cmd_verify_shot, (void**)&g_orig_verify_shot) == 0 && g_orig_verify_shot)
-        g_shot_hooked = true;
-}
-
-void ensure_mouselook_hook()
-{
-    if (g_mouselook_installed)
-        return;
-
-    uintptr_t image = c_game::image_base();
-    if (!image)
-        return;
-
-    g_mouselook_installed = true;
-
-    DobbyHook((void*)(image + off::MOUSELOOK_UPDATE), (void*)hook_mouselook_update,
-              (void**)&g_orig_mouselook_update);
-}
-
-}
-
-void c_aimbot::install_mouse_hook()
-{
-    ensure_mouselook_hook();
 }
 
 void c_aimbot::reset()
@@ -421,11 +275,18 @@ void c_aimbot::on_frame(void* local)
     if (!c_game::ready())
         return;
 
-    if (aimbot_cfg.magic_bullet)
-        ensure_magic_hook();
-
     if (!local || !c_game::player_alive(local))
         return;
+
+    if (aimbot_cfg.enabled) {
+        void* mouse_look = ptr_field(local, off::PM_MOUSELOOK);
+        if (c_mem::is_object(mouse_look)) {
+            void* camera = c_game::camera();
+            Vector3 target;
+            if (camera && find_aim_target(local, camera, target))
+                apply_mouse_aim(mouse_look, target);
+        }
+    }
 
     if (aimbot_cfg.no_recoil)
         apply_no_recoil(local);

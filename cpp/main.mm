@@ -174,10 +174,6 @@ static bool MenDeal = true;
                     ImGui::SliderFloat("Prediction", &aimbot_cfg.predict_ms, 0.0f, 500.0f, "%.0f ms");
 
                     ImGui::Separator();
-                    ImGui::Checkbox("Magic bullet", &aimbot_cfg.magic_bullet);
-                    ImGui::SliderFloat("Magic distance", &aimbot_cfg.magic_distance, 10.0f, 500.0f, "%.0f m");
-
-                    ImGui::Separator();
                     ImGui::Checkbox("No Recoil", &aimbot_cfg.no_recoil);
                     ImGui::EndTabItem();
                 }
@@ -249,21 +245,6 @@ static bool MenDeal = true;
                 {
                     ImGui::Checkbox("Crouch speed", &movement_cfg.crouch_speed_enabled);
                     ImGui::SliderFloat("Speed", &movement_cfg.crouch_speed, 1.0f, 100.0f, "%.1f");
-
-                    ImGui::Separator();
-                    ImGui::Checkbox("Noclip", &movement_cfg.noclip);
-                    ImGui::Checkbox("Freeze", &movement_cfg.freeze);
-
-                    ImGui::Separator();
-                    ImGui::Checkbox("Telekill", &movement_cfg.telekill);
-                    ImGui::SliderFloat("Telekill distance", &movement_cfg.telekill_distance, 5.0f, 200.0f, "%.0f m");
-                    ImGui::EndTabItem();
-                }
-
-                if (ImGui::BeginTabItem("Game"))
-                {
-                    ImGui::Checkbox("Unlock all researches", &world_cfg.unlock_items);
-                    ImGui::Checkbox("Unbreaking tools", &world_cfg.unbreaking_tools);
                     ImGui::EndTabItem();
                 }
 
@@ -282,7 +263,6 @@ static bool MenDeal = true;
         c_esp::draw(io.DisplaySize.x, io.DisplaySize.y);
         c_farm::draw(io.DisplaySize.x, io.DisplaySize.y);
         c_aimbot::draw_fov(io.DisplaySize.x, io.DisplaySize.y);
-        c_movement::draw_pad(io.DisplaySize.x, io.DisplaySize.y);
 
         ImGui::Render();
         ImDrawData* draw_data = ImGui::GetDrawData();

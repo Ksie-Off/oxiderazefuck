@@ -19,7 +19,6 @@
 #include "../../features/farm/c_farm.hpp"
 #include "../../features/movement/c_movement.hpp"
 #include "../../features/visuals/c_esp.hpp"
-#include "../../features/world/c_world.hpp"
 
 namespace {
 
@@ -320,10 +319,6 @@ void frame_tick()
 
     void* local = g_local_player;
 
-    if (local && c_game::player_alive(local) && (aimbot_cfg.enabled || farm_cfg.autofarm))
-        c_aimbot::install_mouse_hook();
-
-    c_world::on_frame();
     c_aimbot::on_frame(local);
     c_movement::on_frame(local);
     c_esp::game_tick();

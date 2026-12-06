@@ -9,12 +9,10 @@ struct aimbot_settings {
     bool no_recoil;
     bool aim_kill;
     bool aim_tools;
-    bool magic_bullet;
     bool ignore_friends;
     float fov;
     float smooth;
     float aim_distance;
-    float magic_distance;
     float predict_ms;
 
     aimbot_settings();
@@ -24,7 +22,6 @@ extern aimbot_settings aimbot_cfg;
 
 class c_aimbot {
 public:
-    static void install_mouse_hook();
     static void on_frame(void* local);
     static void reset();
     static bool aim_at(void* mouse_look, const Vector3& target);
