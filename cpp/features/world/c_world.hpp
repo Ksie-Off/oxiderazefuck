@@ -13,6 +13,7 @@ extern world_settings world_cfg;
 class c_world {
 public:
     static void install_hooks();
+    static void on_frame();
 };
 
 #endif // C_WORLD_HPP

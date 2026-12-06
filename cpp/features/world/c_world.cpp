@@ -18,6 +18,7 @@ namespace {
 
 bool (*g_orig_is_unlocked)(void*, void*) = nullptr;
 void (*g_orig_set_durability)(void*, float) = nullptr;
+bool g_hooks_installed = false;
 
 bool hook_is_unlocked(void* instance, void* item)
 {
@@ -43,10 +44,24 @@ void hook_set_durability(void* item, float value)
 
 void c_world::install_hooks()
 {
+    if (g_hooks_installed)
+        return;
+
     uintptr_t image = c_game::image_base();
     if (!image)
         return;
 
+    g_hooks_installed = true;
+
     DobbyHook((void*)(image + off::PB_IS_UNLOCKED), (void*)hook_is_unlocked, (void**)&g_orig_is_unlocked);
     DobbyHook((void*)(image + off::ITEMEX_SET_DURABILITY), (void*)hook_set_durability, (void**)&g_orig_set_durability);
+}
+
+void c_world::on_frame()
+{
+    if (!c_game::ready())
+        return;
+
+    if (world_cfg.unlock_items || world_cfg.unbreaking_tools)
+        install_hooks();
 }

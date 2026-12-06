@@ -307,6 +307,20 @@ void run_autofarm(void* local, float now)
 
 }
 
+void c_farm::reset()
+{
+    g_nodes.clear();
+    g_hitboxes.clear();
+    g_target_position = Vector3();
+    g_has_target = false;
+    g_last_scan = -100.0f;
+    g_next_hit = 0.0f;
+
+    auto snapshot = std::make_shared<farm_render_snapshot>();
+    std::lock_guard<std::mutex> lock(g_snapshot_mutex);
+    g_snapshot = std::move(snapshot);
+}
+
 void c_farm::on_frame(void* local)
 {
     if (!c_game::ready() || !local)
@@ -328,14 +342,12 @@ void c_farm::on_frame(void* local)
     }
 
     run_autofarm(local, now);
-}
 
-bool c_farm::on_mouse_update(void* mouse_look)
-{
-    if (!c_game::ready() || !farm_cfg.autofarm || !g_has_target)
-        return false;
-
-    return c_aimbot::aim_at(mouse_look, g_target_position);
+    if (g_has_target && !aimbot_cfg.enabled) {
+        void* mouse_look = ptr_field(local, off::PM_MOUSELOOK);
+        if (c_mem::is_object(mouse_look))
+            c_aimbot::aim_at(mouse_look, g_target_position);
+    }
 }
 
 void c_farm::draw(float width, float height)

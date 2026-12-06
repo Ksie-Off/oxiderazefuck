@@ -70,6 +70,7 @@ public:
     static ImFont* esp_font;
 
     static void game_tick();
+    static void reset();
     static void draw(float width, float height);
     static void draw_debug(float width, float height);
 

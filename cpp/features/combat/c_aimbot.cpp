@@ -40,6 +40,8 @@ cmd_verify_shot_t g_orig_verify_shot = nullptr;
 cmd_verify_hit_t g_orig_verify_hit = nullptr;
 weapon_shake_t g_orig_weapon_shake = nullptr;
 bool g_shot_hooked = false;
+bool g_magic_installed = false;
+bool g_recoil_installed = false;
 
 float g_next_fire = 0.0f;
 
@@ -102,6 +104,9 @@ void* find_nearest_body(void* local, float max_distance, Vector3& out_position)
         if (!c_game::player_alive(player))
             continue;
 
+        if (!c_mem::is_object(ptr_field(player, off::PM_CHARACTER_MODEL)))
+            continue;
+
         if (aimbot_cfg.ignore_friends && c_game::player_is_friend(player))
             continue;
 
@@ -141,6 +146,9 @@ bool find_aim_target(void* local, void* camera, Vector3& out_eyes)
 
     for (void* player : c_game::players()) {
         if (!c_game::player_alive(player))
+            continue;
+
+        if (!c_mem::is_object(ptr_field(player, off::PM_CHARACTER_MODEL)))
             continue;
 
         if (aimbot_cfg.ignore_friends && c_game::player_is_friend(player))
@@ -347,10 +355,12 @@ void hook_weapon_shake(void* self)
         g_orig_weapon_shake(self);
 }
 
-}
-
-void c_aimbot::install_hooks()
+void ensure_magic_hook()
 {
+    if (g_magic_installed)
+        return;
+    g_magic_installed = true;
+
     uintptr_t image = c_game::image_base();
     if (!image)
         return;
@@ -358,9 +368,28 @@ void c_aimbot::install_hooks()
     void* shot = (void*)(image + off::PW_CMD_VERIFY_SHOT);
     if (DobbyHook(shot, (void*)hook_cmd_verify_shot, (void**)&g_orig_verify_shot) == 0 && g_orig_verify_shot)
         g_shot_hooked = true;
+}
+
+void ensure_recoil_hook()
+{
+    if (g_recoil_installed)
+        return;
+    g_recoil_installed = true;
+
+    uintptr_t image = c_game::image_base();
+    if (!image)
+        return;
 
     void* shake = (void*)(image + off::WEAPONSHAKE_SHAKE);
     DobbyHook(shake, (void*)hook_weapon_shake, (void**)&g_orig_weapon_shake);
+}
+
+}
+
+void c_aimbot::reset()
+{
+    g_history.clear();
+    g_next_fire = 0.0f;
 }
 
 void c_aimbot::on_frame(void* local)
@@ -368,11 +397,23 @@ void c_aimbot::on_frame(void* local)
     if (!c_game::ready())
         return;
 
-    if (!aimbot_cfg.no_recoil && !aimbot_cfg.aim_kill && !aimbot_cfg.aim_tools)
-        return;
+    if (aimbot_cfg.magic_bullet)
+        ensure_magic_hook();
+    if (aimbot_cfg.no_recoil)
+        ensure_recoil_hook();
 
     if (!local || !c_game::player_alive(local))
         return;
+
+    if (aimbot_cfg.enabled) {
+        void* mouse_look = ptr_field(local, off::PM_MOUSELOOK);
+        if (c_mem::is_object(mouse_look)) {
+            void* camera = c_game::camera();
+            Vector3 target;
+            if (camera && find_aim_target(local, camera, target))
+                apply_mouse_aim(mouse_look, target);
+        }
+    }
 
     if (aimbot_cfg.no_recoil)
         apply_no_recoil(local);
@@ -429,26 +470,6 @@ void c_aimbot::on_frame(void* local)
 
     if (aimbot_cfg.aim_tools)
         call_verify_hit(weapon, weapon_id, true, target_id, 2, frame);
-}
-
-bool c_aimbot::on_mouse_update(void* mouse_look)
-{
-    if (!c_game::ready() || !aimbot_cfg.enabled || !mouse_look)
-        return false;
-
-    void* local = c_game::cached_local();
-    if (!local)
-        return false;
-
-    void* camera = c_game::camera();
-    if (!camera)
-        return false;
-
-    Vector3 target;
-    if (!find_aim_target(local, camera, target))
-        return false;
-
-    return apply_mouse_aim(mouse_look, target);
 }
 
 bool c_aimbot::aim_at(void* mouse_look, const Vector3& target)

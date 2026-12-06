@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <map>
 #include <mutex>
@@ -19,7 +20,6 @@
 #include "../../features/movement/c_movement.hpp"
 #include "../../features/visuals/c_esp.hpp"
 #include "../../features/world/c_world.hpp"
-#include "../../hooks/dobby.h"
 
 namespace {
 
@@ -191,39 +191,11 @@ void* il2cpp_class(const char* name, const char* namespaze)
     return klass;
 }
 
-void registry_add(void* player)
+void registry_clear()
 {
-    if (!player)
-        return;
-
     std::lock_guard<std::mutex> lock(g_players_mutex);
-    for (void* existing : g_players) {
-        if (existing == player)
-            return;
-    }
-    if (g_players.size() < 512)
-        g_players.push_back(player);
+    g_players.clear();
 }
-
-void registry_remove(void* player)
-{
-    if (!player)
-        return;
-
-    std::lock_guard<std::mutex> lock(g_players_mutex);
-    for (size_t i = 0; i < g_players.size();) {
-        if (g_players[i] == player)
-            g_players.erase(g_players.begin() + (ptrdiff_t)i);
-        else
-            ++i;
-    }
-}
-
-void (*o_on_enable)(void*) = nullptr;
-void (*o_on_disable)(void*) = nullptr;
-void (*o_on_start_local)(void*) = nullptr;
-void (*o_pm_update)(void*) = nullptr;
-void (*o_mouselook_update)(void*) = nullptr;
 
 void sync_local()
 {
@@ -232,8 +204,12 @@ void sync_local()
         return;
 
     g_local_player = current;
-    if (current)
-        registry_remove(current);
+    registry_clear();
+    g_last_player_refresh = 0;
+
+    c_esp::reset();
+    c_aimbot::reset();
+    c_farm::reset();
 }
 
 void refresh_players()
@@ -280,6 +256,15 @@ void refresh_players()
 
 void update_debug()
 {
+    static uint64_t simulation_time = 0;
+    static int simulation_value = 0;
+
+    uint64_t time = now_ms();
+    if (g_local_player && time - simulation_time >= 1000) {
+        simulation_time = time;
+        simulation_value = c_game::simulation_frame();
+    }
+
     game_debug_info info;
     info.hooks_ready = g_ready.load();
     info.image_base = image();
@@ -287,7 +272,7 @@ void update_debug()
     info.camera = nullptr;
     info.alive_players = c_esp::alive_count();
     info.snapshot_players = c_esp::snapshot_count();
-    info.simulation_frame = c_game::simulation_frame();
+    info.simulation_frame = simulation_value;
 
     if (g_local_player) {
         void* manager = ptr_field(g_local_player, off::PM_CAMERA_MANAGER);
@@ -335,6 +320,7 @@ void frame_tick()
 
     void* local = g_local_player;
 
+    c_world::on_frame();
     c_aimbot::on_frame(local);
     c_movement::on_frame(local);
     c_esp::game_tick();
@@ -342,69 +328,10 @@ void frame_tick()
     update_debug();
 }
 
-void hook_on_enable(void* player)
+void timer_tick(void*)
 {
-    if (o_on_enable)
-        o_on_enable(player);
-
-    if (!g_ready.load() || !player)
-        return;
-    if (!c_game::is_player(player) || player == g_local_player)
-        return;
-
-    registry_add(player);
-}
-
-void hook_on_disable(void* player)
-{
-    if (player) {
-        registry_remove(player);
-        if (player == g_local_player)
-            g_local_player = nullptr;
-    }
-
-    if (o_on_disable)
-        o_on_disable(player);
-}
-
-void hook_on_start_local(void* player)
-{
-    if (o_on_start_local)
-        o_on_start_local(player);
-
-    if (!player || !c_mem::is_object(player))
-        return;
-
-    g_local_player = player;
-    registry_remove(player);
-}
-
-void hook_pm_update(void* player)
-{
-    (void)player;
-
-    if (o_pm_update)
-        o_pm_update(player);
-
-    if (g_ready.load())
+    if (g_ready.load(std::memory_order_acquire))
         frame_tick();
-}
-
-void hook_mouselook_update(void* mouse_look)
-{
-    if (o_mouselook_update)
-        o_mouselook_update(mouse_look);
-
-    if (!g_ready.load() || !mouse_look || !g_local_player)
-        return;
-
-    void* owner = ptr_field(g_local_player, off::PM_MOUSELOOK);
-    if (owner != mouse_look)
-        return;
-
-    bool aimed = c_aimbot::on_mouse_update(mouse_look);
-    if (!aimed)
-        c_farm::on_mouse_update(mouse_look);
 }
 
 }
@@ -430,28 +357,16 @@ void c_game::start()
     g_image_base.store(base->unity_base, std::memory_order_release);
     resolve_il2cpp();
 
-    usleep(1500000);
-
-    std::string failures;
-
-    auto install = [&failures](uintptr_t rva, void* replacement, void** original) {
-        if (DobbyHook((void*)(image() + rva), replacement, original) != 0)
-            failures += "hook ";
-    };
-
-    install(off::PM_ON_ENABLE, (void*)hook_on_enable, (void**)&o_on_enable);
-    install(off::PM_ON_DISABLE, (void*)hook_on_disable, (void**)&o_on_disable);
-    install(off::PM_ON_START_LOCAL, (void*)hook_on_start_local, (void**)&o_on_start_local);
-    install(off::PM_UPDATE, (void*)hook_pm_update, (void**)&o_pm_update);
-    install(off::MOUSELOOK_UPDATE, (void*)hook_mouselook_update, (void**)&o_mouselook_update);
-
-    c_aimbot::install_hooks();
-    c_movement::install_hooks();
-    c_world::install_hooks();
-
     g_ready.store(true, std::memory_order_release);
 
-    update_debug_note(failures.empty() ? "hooks ready" : failures.c_str());
+    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    if (timer) {
+        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 0), 8ull * NSEC_PER_MSEC, 1ull * NSEC_PER_MSEC);
+        dispatch_source_set_event_handler_f(timer, timer_tick);
+        dispatch_resume(timer);
+    }
+
+    update_debug_note("ready");
 }
 
 void c_game::set_screen_size(float width, float height)
@@ -594,13 +509,6 @@ Vector3 c_game::player_body(void* player)
 
 Vector3 c_game::player_eyes(void* player)
 {
-    if (!image() || !is_player(player))
-        return Vector3();
-
-    Vector3 position = fn<Vector3 (*)(void*)>(off::PM_GET_EYES)(player);
-    if (finite_vector(position) && !position.empty())
-        return position;
-
     Vector3 body = player_body(player);
     body.y += 1.7f;
     return body;

@@ -24,9 +24,8 @@ extern aimbot_settings aimbot_cfg;
 
 class c_aimbot {
 public:
-    static void install_hooks();
     static void on_frame(void* local);
-    static bool on_mouse_update(void* mouse_look);
+    static void reset();
     static bool aim_at(void* mouse_look, const Vector3& target);
     static void draw_fov(float width, float height);
 };

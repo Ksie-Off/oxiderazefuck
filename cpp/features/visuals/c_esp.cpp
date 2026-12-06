@@ -378,10 +378,15 @@ void c_esp::game_tick()
     snapshot->screen_width = screen_width;
     snapshot->screen_height = screen_height;
 
+    void* local = c_game::local_player();
+    if (!local || !c_game::player_alive(local)) {
+        publish(snapshot);
+        return;
+    }
+
     if (esp_cfg.enabled && screen_width > 1.0f && screen_height > 1.0f) {
         void* camera = c_game::camera();
-        void* local = c_game::local_player();
-        Vector3 local_position = local ? c_game::player_body(local) : Vector3();
+        Vector3 local_position = c_game::player_body(local);
 
         if (camera) {
             std::vector<void*> players = c_game::players();
@@ -393,6 +398,9 @@ void c_esp::game_tick()
 
             for (void* player : players) {
                 if (!c_game::player_alive(player))
+                    continue;
+
+                if (!c_mem::is_object(ptr_field(player, off::PM_CHARACTER_MODEL)))
                     continue;
 
                 Vector3 body_world = c_game::player_body(player);
@@ -756,6 +764,20 @@ void c_esp::draw_debug(float width, float height)
 
     if (!info.note.empty())
         ImGui::TextWrapped("note: %s", info.note.c_str());
+}
+
+void c_esp::reset()
+{
+    g_string_cache.clear();
+    g_skeleton_cache.clear();
+    g_scan_cursor = 0;
+    g_last_scan = 0;
+    g_last_build = 0;
+    g_last_prune = 0;
+
+    auto snapshot = std::make_shared<esp_snapshot>();
+    c_game::get_screen_size(snapshot->screen_width, snapshot->screen_height);
+    publish(snapshot);
 }
 
 int c_esp::snapshot_count()

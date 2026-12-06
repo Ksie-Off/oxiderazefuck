@@ -31,6 +31,7 @@ using was_valid_speed_t = bool (*)(void*, Vector3, int32_t, int32_t, bool);
 
 rpc_force_position_t g_orig_rpc_force_position = nullptr;
 was_valid_speed_t g_orig_was_valid_speed = nullptr;
+bool g_hooks_installed = false;
 
 std::atomic<int> g_pad_x{ 0 };
 std::atomic<int> g_pad_y{ 0 };
@@ -231,9 +232,14 @@ void apply_noclip(void* local, void* camera)
 
 void c_movement::install_hooks()
 {
+    if (g_hooks_installed)
+        return;
+
     uintptr_t image = c_game::image_base();
     if (!image)
         return;
+
+    g_hooks_installed = true;
 
     DobbyHook((void*)(image + off::PM_RPC_FORCE_POSITION), (void*)hook_rpc_force_position,
               (void**)&g_orig_rpc_force_position);
@@ -246,6 +252,9 @@ void c_movement::on_frame(void* local)
 {
     if (!c_game::ready())
         return;
+
+    if (bypass_active())
+        install_hooks();
 
     if (!local) {
         g_freeze_local = nullptr;
