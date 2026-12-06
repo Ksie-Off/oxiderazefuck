@@ -290,9 +290,6 @@ static bool g_bind_dragging = false;
 
             const char* bind_modes[] = { "Hold", "Toggle" };
             ImGui::Combo("Mode", &aimbot_cfg.bind_mode, bind_modes, 2);
-            ImGui::Checkbox("Magic Bullet", &aimbot_cfg.magic_bullet);
-            if (aimbot_cfg.magic_bullet)
-                ImGui::SliderFloat("Magic Dist", &aimbot_cfg.magic_distance, 10.0f, 500.0f, "%.0f");
             ImGui::PopID();
 
             ImGui::Separator();

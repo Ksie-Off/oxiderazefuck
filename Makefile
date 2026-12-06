@@ -15,8 +15,6 @@ $(TWEAK_NAME)_FRAMEWORKS = UIKit Foundation QuartzCore CoreGraphics CoreText AVF
 $(TWEAK_NAME)_CCFLAGS = -std=c++17 -fno-rtti -fno-exceptions -DNDEBUG
 $(TWEAK_NAME)_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable -Wno-unused-value
 
-$(TWEAK_NAME)_OBJ_FILES = cpp/hooks/libraries/libdobby.a
-
 $(TWEAK_NAME)_FILES = $(shell find cpp -type f \( -iname "*.cpp" -o -iname "*.m" -o -iname "*.c" -o -iname "*.mm" -o -iname "*.xm" \))
 
 include $(THEOS_MAKE_PATH)/tweak.mk

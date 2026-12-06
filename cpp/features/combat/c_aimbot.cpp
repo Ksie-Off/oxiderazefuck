@@ -3,9 +3,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 
-#include "../../hooks/dobby.h"
 #include "../../interface/rendering/imgui/imgui.h"
 #include "../../sdk/game/c_game.hpp"
 #include "../../sdk/math/c_vector.hpp"
@@ -21,8 +19,6 @@ aimbot_settings::aimbot_settings()
     , bind_mode(1)
     , fov(60.0f)
     , smooth(5.0f)
-    , magic_bullet(false)
-    , magic_distance(100.0f)
     , bind_offset_x(70.0f)
     , bind_offset_y(170.0f)
 {
@@ -46,106 +42,6 @@ void bind_center(float width, float height, float& x, float& y)
 {
     x = width - aimbot_cfg.bind_offset_x;
     y = height - aimbot_cfg.bind_offset_y;
-}
-
-using cmd_verify_shot_t = void (*)(void*, int, bool, uint32_t, int, Vector3, Vector3, int);
-
-cmd_verify_shot_t g_orig_verify_shot = nullptr;
-bool g_magic_installed = false;
-
-void* nearest_enemy_body(void* local, float max_distance, Vector3& out_position, Vector3& out_my_position)
-{
-    out_my_position = c_game::player_body(local);
-    if (out_my_position.empty())
-        return nullptr;
-
-    void* best = nullptr;
-    float best_distance = max_distance > 0.0f ? max_distance : 1000000.0f;
-
-    for (void* player : c_game::players()) {
-        if (!player || player == local || !c_game::player_alive(player))
-            continue;
-
-        Vector3 position = c_game::player_body(player);
-        if (position.empty())
-            continue;
-
-        float distance = Vector3::distance(out_my_position, position);
-        if (distance < best_distance) {
-            best_distance = distance;
-            best = player;
-            out_position = position;
-        }
-    }
-
-    return best;
-}
-
-void hook_cmd_verify_shot(void* weapon, int weapon_id, bool hit, uint32_t target_id, int hitbox_id,
-                          Vector3 hit_point, Vector3 direction, int frame_count)
-{
-    if (!g_orig_verify_shot)
-        return;
-
-    if (!aimbot_cfg.magic_bullet || !weapon) {
-        g_orig_verify_shot(weapon, weapon_id, hit, target_id, hitbox_id, hit_point, direction, frame_count);
-        return;
-    }
-
-    void* local = c_game::cached_local();
-    if (!local)
-        local = c_game::local_player();
-
-    int weapon_index = -1;
-    c_mem::read((uintptr_t)weapon + off::PLAYER_WEAPON_ID, weapon_index);
-
-    if (!local || weapon_index < 0) {
-        g_orig_verify_shot(weapon, weapon_id, hit, target_id, hitbox_id, hit_point, direction, frame_count);
-        return;
-    }
-
-    Vector3 my_position;
-    Vector3 target_position;
-    void* best = nearest_enemy_body(local, aimbot_cfg.magic_distance, target_position, my_position);
-    uint32_t target = best ? c_game::player_net_id(best) : 0;
-
-    if (!best || !target) {
-        g_orig_verify_shot(weapon, weapon_id, hit, target_id, hitbox_id, hit_point, direction, frame_count);
-        return;
-    }
-
-    int frame = c_game::simulation_frame();
-    if (frame <= 0)
-        frame = frame_count;
-
-    Vector3 new_direction = target_position - my_position;
-    int roll = 1 + (rand() % 100);
-
-    if (roll <= 70) {
-        Vector3 point(target_position.x, target_position.y + 1.25f, target_position.z);
-        g_orig_verify_shot(weapon, weapon_id, true, target, 2, point, new_direction, frame);
-    } else if (roll <= 95) {
-        Vector3 point(target_position.x, target_position.y + 0.5f, target_position.z);
-        g_orig_verify_shot(weapon, weapon_id, true, target, 1, point, new_direction, frame);
-    } else {
-        Vector3 point(229229.0f, 99999.0f, 0.0f);
-        Vector3 zero;
-        g_orig_verify_shot(weapon, weapon_id, false, (uint32_t)-999, 0, point, zero, frame);
-    }
-}
-
-void ensure_magic_hook()
-{
-    if (g_magic_installed)
-        return;
-
-    uintptr_t image = c_game::image_base();
-    if (!image)
-        return;
-
-    g_magic_installed = true;
-    void* target = (void*)(image + off::PW_CMD_VERIFY_SHOT);
-    DobbyHook(target, (void*)hook_cmd_verify_shot, (void**)&g_orig_verify_shot);
 }
 
 bool find_aim_target(void* local, void* camera, Vector3& out_eyes)
@@ -256,9 +152,6 @@ void c_aimbot::on_frame(void* local)
 {
     if (!c_game::ready())
         return;
-
-    if (aimbot_cfg.magic_bullet)
-        ensure_magic_hook();
 
     if (!aimbot_cfg.enabled) {
         g_bind_active.store(false, std::memory_order_relaxed);

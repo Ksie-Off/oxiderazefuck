@@ -10,8 +10,6 @@ struct aimbot_settings {
     int bind_mode;
     float fov;
     float smooth;
-    bool magic_bullet;
-    float magic_distance;
     float bind_offset_x;
     float bind_offset_y;
 

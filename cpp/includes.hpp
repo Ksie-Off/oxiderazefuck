@@ -8,8 +8,6 @@
 #import "interface/rendering/imgui/imgui_impl_metal.h"
 #import "interface/rendering/imgui/Honkai.h"
 
-#include "hooks/dobby.h"
-
 #include "sdk/framework/c_framework.hpp"
 #include "sdk/base/c_base.hpp"
 #include "sdk/math/c_vector.hpp"

@@ -39,7 +39,6 @@ public:
     static int player_weapon_id(void* player);
     static bool teleport_local(const Vector3& position);
 
-    static int simulation_frame();
     static void set_target_frame_rate(int fps);
     static float time_now();
 
