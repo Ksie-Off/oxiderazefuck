@@ -16,8 +16,6 @@
 #include "../memory/c_mem.hpp"
 #include "../offsets.hpp"
 #include "../../features/combat/c_aimbot.hpp"
-#include "../../features/farm/c_farm.hpp"
-#include "../../features/movement/c_movement.hpp"
 #include "../../features/visuals/c_esp.hpp"
 
 namespace {
@@ -208,7 +206,6 @@ void sync_local()
 
     c_esp::reset();
     c_aimbot::reset();
-    c_farm::reset();
 }
 
 void refresh_players()
@@ -269,8 +266,8 @@ void update_debug()
     info.image_base = image();
     info.local_player = g_local_player;
     info.camera = nullptr;
-    info.alive_players = c_esp::alive_count();
-    info.snapshot_players = c_esp::snapshot_count();
+    info.alive_players = 0;
+    info.snapshot_players = 0;
     info.simulation_frame = simulation_value;
 
     if (g_local_player) {
@@ -320,9 +317,7 @@ void frame_tick()
     void* local = g_local_player;
 
     c_aimbot::on_frame(local);
-    c_movement::on_frame(local);
     c_esp::game_tick();
-    c_farm::on_frame(local);
     update_debug();
 }
 
@@ -440,11 +435,15 @@ void* c_game::camera()
     if (!image())
         return nullptr;
 
+    void* camera_ptr = fn<void* (*)()>(off::CAMERA_GET_MAIN)();
+    if (is_camera(camera_ptr))
+        return camera_ptr;
+
     void* local = g_local_player ? g_local_player : local_player();
     if (local) {
         void* manager = ptr_field(local, off::PM_CAMERA_MANAGER);
         if (c_mem::is_object(manager)) {
-            void* camera_ptr = ptr_field(manager, off::CAMERA_MANAGER_CAMERA);
+            camera_ptr = ptr_field(manager, off::CAMERA_MANAGER_CAMERA);
             if (is_camera(camera_ptr))
                 return camera_ptr;
         }
@@ -452,14 +451,10 @@ void* c_game::camera()
 
     void* manager = fn<void* (*)()>(off::GAME_GET_WORLD_CAMERA)();
     if (c_mem::is_object(manager)) {
-        void* camera_ptr = ptr_field(manager, off::CAMERA_MANAGER_CAMERA);
+        camera_ptr = ptr_field(manager, off::CAMERA_MANAGER_CAMERA);
         if (is_camera(camera_ptr))
             return camera_ptr;
     }
-
-    void* camera_ptr = fn<void* (*)()>(off::CAMERA_GET_MAIN)();
-    if (is_camera(camera_ptr))
-        return camera_ptr;
 
     return nullptr;
 }
@@ -888,6 +883,67 @@ void* c_game::find_type(const char* name)
         g_type_cache[name] = type;
 
     return type;
+}
+
+std::vector<void*> c_game::players_by_tag(const char* tag)
+{
+    std::vector<void*> out;
+    if (!image() || !tag || !g_api.string_new)
+        return out;
+
+    void* type = find_type("PlayerManager");
+    void* local = local_player();
+    void* tag_string = g_api.string_new(tag);
+    void* array = nullptr;
+    if (tag_string)
+        array = fn<void* (*)(void*)>(off::GAMEOBJECT_FIND_BY_TAG)(tag_string);
+
+    if (c_mem::is_object(array) && c_mem::is_object(type)) {
+        int32_t count = 0;
+        if (field(array, off::ARRAY_LENGTH, count) && count > 0) {
+            if (count > 1024)
+                count = 1024;
+
+            for (int32_t i = 0; i < count; ++i) {
+                void* game_object = nullptr;
+                if (!c_mem::read((uintptr_t)array + off::ARRAY_DATA + (uintptr_t)i * 8, game_object))
+                    continue;
+                if (!c_mem::is_object(game_object))
+                    continue;
+
+                void* player = fn<void* (*)(void*, void*)>(off::GAMEOBJECT_GET_COMPONENT)(game_object, type);
+                if (!is_player(player))
+                    player = fn<void* (*)(void*, void*, bool)>(off::GAMEOBJECT_GET_COMPONENT_IN_CHILDREN)(game_object, type, true);
+                if (!is_player(player))
+                    player = fn<void* (*)(void*, void*, bool)>(off::GAMEOBJECT_GET_COMPONENT_IN_PARENT)(game_object, type, true);
+                if (!is_player(player) || player == local)
+                    continue;
+
+                bool exists = false;
+                for (void* existing : out) {
+                    if (existing == player) {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists)
+                    out.push_back(player);
+            }
+        }
+    }
+
+    if (out.empty()) {
+        std::vector<void*> all;
+        if (find_objects("PlayerManager", all, true)) {
+            for (void* player : all) {
+                if (!is_player(player) || player == local)
+                    continue;
+                out.push_back(player);
+            }
+        }
+    }
+
+    return out;
 }
 
 bool c_game::find_objects(const char* name, std::vector<void*>& out, bool include_inactive)

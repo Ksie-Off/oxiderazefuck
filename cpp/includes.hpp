@@ -18,5 +18,3 @@
 
 #include "features/combat/c_aimbot.hpp"
 #include "features/visuals/c_esp.hpp"
-#include "features/movement/c_movement.hpp"
-#include "features/farm/c_farm.hpp"

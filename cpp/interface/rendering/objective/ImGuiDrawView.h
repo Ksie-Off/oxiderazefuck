@@ -12,6 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 ///
 + (void)showChange:(BOOL)open;
++ (void)toggleMenu;
++ (BOOL)menuOpen;
 
 
 

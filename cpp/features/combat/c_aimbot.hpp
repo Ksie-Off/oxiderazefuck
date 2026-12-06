@@ -5,15 +5,7 @@ struct Vector3;
 
 struct aimbot_settings {
     bool enabled;
-    bool show_fov;
-    bool no_recoil;
-    bool aim_kill;
-    bool aim_tools;
-    bool ignore_friends;
     float fov;
-    float smooth;
-    float aim_distance;
-    float predict_ms;
 
     aimbot_settings();
 };
@@ -25,7 +17,10 @@ public:
     static void on_frame(void* local);
     static void reset();
     static bool aim_at(void* mouse_look, const Vector3& target);
-    static void draw_fov(float width, float height);
+    static void draw_bind(float width, float height);
+    static bool bind_hit(float x, float y, float width, float height);
+    static bool bind_active();
+    static void set_bind_active(bool active);
 };
 
 #endif // C_AIMBOT_HPP

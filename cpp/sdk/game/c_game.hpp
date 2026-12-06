@@ -64,6 +64,7 @@ public:
 
     static void* find_type(const char* name);
     static bool find_objects(const char* name, std::vector<void*>& out, bool include_inactive = true);
+    static std::vector<void*> players_by_tag(const char* tag);
 
     static void update_debug_note(const char* note);
     static game_debug_info debug_info();
