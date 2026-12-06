@@ -342,12 +342,14 @@ void c_farm::on_frame(void* local)
     }
 
     run_autofarm(local, now);
+}
 
-    if (g_has_target && !aimbot_cfg.enabled) {
-        void* mouse_look = ptr_field(local, off::PM_MOUSELOOK);
-        if (c_mem::is_object(mouse_look))
-            c_aimbot::aim_at(mouse_look, g_target_position);
-    }
+void c_farm::on_mouse_update(void* mouse_look)
+{
+    if (!farm_cfg.autofarm || aimbot_cfg.enabled || !g_has_target || !c_mem::is_object(mouse_look))
+        return;
+
+    c_aimbot::aim_at(mouse_look, g_target_position);
 }
 
 void c_farm::draw(float width, float height)

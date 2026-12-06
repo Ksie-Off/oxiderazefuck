@@ -24,6 +24,7 @@ extern aimbot_settings aimbot_cfg;
 
 class c_aimbot {
 public:
+    static void install_mouse_hook();
     static void on_frame(void* local);
     static void reset();
     static bool aim_at(void* mouse_look, const Vector3& target);

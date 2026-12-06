@@ -320,6 +320,9 @@ void frame_tick()
 
     void* local = g_local_player;
 
+    if (local && c_game::player_alive(local) && (aimbot_cfg.enabled || farm_cfg.autofarm))
+        c_aimbot::install_mouse_hook();
+
     c_world::on_frame();
     c_aimbot::on_frame(local);
     c_movement::on_frame(local);
@@ -727,6 +730,9 @@ int c_game::player_weapon_id(void* player)
 
 bool c_game::teleport_local(const Vector3& position)
 {
+    if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+        return false;
+
     if (!image())
         return false;
 

@@ -16,7 +16,6 @@ extern movement_settings movement_cfg;
 
 class c_movement {
 public:
-    static void install_hooks();
     static void on_frame(void* local);
     static void draw_pad(float width, float height);
 };

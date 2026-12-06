@@ -11,6 +11,7 @@
 #include "../../sdk/math/c_vector.hpp"
 #include "../../sdk/memory/c_mem.hpp"
 #include "../../sdk/offsets.hpp"
+#include "../farm/c_farm.hpp"
 
 aimbot_settings aimbot_cfg;
 
@@ -34,14 +35,14 @@ namespace {
 
 using cmd_verify_shot_t = void (*)(void*, int, bool, uint32_t, int, Vector3, Vector3, int);
 using cmd_verify_hit_t = void (*)(void*, int, bool, uint32_t, int, int);
-using weapon_shake_t = void (*)(void*);
+using mouselook_update_t = void (*)(void*);
 
 cmd_verify_shot_t g_orig_verify_shot = nullptr;
 cmd_verify_hit_t g_orig_verify_hit = nullptr;
-weapon_shake_t g_orig_weapon_shake = nullptr;
+mouselook_update_t g_orig_mouselook_update = nullptr;
 bool g_shot_hooked = false;
 bool g_magic_installed = false;
-bool g_recoil_installed = false;
+bool g_mouselook_installed = false;
 
 float g_next_fire = 0.0f;
 
@@ -346,44 +347,67 @@ void hook_cmd_verify_shot(void* weapon, int weapon_id, bool hit, uint32_t target
     }
 }
 
-void hook_weapon_shake(void* self)
+void hook_mouselook_update(void* self)
 {
-    if (aimbot_cfg.no_recoil)
+    if (g_orig_mouselook_update)
+        g_orig_mouselook_update(self);
+
+    if (!self || !c_game::ready())
         return;
 
-    if (g_orig_weapon_shake)
-        g_orig_weapon_shake(self);
+    void* local = c_game::cached_local();
+    if (!local || !c_game::player_alive(local))
+        return;
+
+    if (ptr_field(local, off::PM_MOUSELOOK) != self)
+        return;
+
+    if (aimbot_cfg.enabled) {
+        void* camera = c_game::camera();
+        Vector3 target;
+        if (camera && find_aim_target(local, camera, target) && apply_mouse_aim(self, target))
+            return;
+    }
+
+    c_farm::on_mouse_update(self);
 }
 
 void ensure_magic_hook()
 {
     if (g_magic_installed)
         return;
-    g_magic_installed = true;
 
     uintptr_t image = c_game::image_base();
     if (!image)
         return;
+
+    g_magic_installed = true;
 
     void* shot = (void*)(image + off::PW_CMD_VERIFY_SHOT);
     if (DobbyHook(shot, (void*)hook_cmd_verify_shot, (void**)&g_orig_verify_shot) == 0 && g_orig_verify_shot)
         g_shot_hooked = true;
 }
 
-void ensure_recoil_hook()
+void ensure_mouselook_hook()
 {
-    if (g_recoil_installed)
+    if (g_mouselook_installed)
         return;
-    g_recoil_installed = true;
 
     uintptr_t image = c_game::image_base();
     if (!image)
         return;
 
-    void* shake = (void*)(image + off::WEAPONSHAKE_SHAKE);
-    DobbyHook(shake, (void*)hook_weapon_shake, (void**)&g_orig_weapon_shake);
+    g_mouselook_installed = true;
+
+    DobbyHook((void*)(image + off::MOUSELOOK_UPDATE), (void*)hook_mouselook_update,
+              (void**)&g_orig_mouselook_update);
 }
 
+}
+
+void c_aimbot::install_mouse_hook()
+{
+    ensure_mouselook_hook();
 }
 
 void c_aimbot::reset()
@@ -399,21 +423,9 @@ void c_aimbot::on_frame(void* local)
 
     if (aimbot_cfg.magic_bullet)
         ensure_magic_hook();
-    if (aimbot_cfg.no_recoil)
-        ensure_recoil_hook();
 
     if (!local || !c_game::player_alive(local))
         return;
-
-    if (aimbot_cfg.enabled) {
-        void* mouse_look = ptr_field(local, off::PM_MOUSELOOK);
-        if (c_mem::is_object(mouse_look)) {
-            void* camera = c_game::camera();
-            Vector3 target;
-            if (camera && find_aim_target(local, camera, target))
-                apply_mouse_aim(mouse_look, target);
-        }
-    }
 
     if (aimbot_cfg.no_recoil)
         apply_no_recoil(local);

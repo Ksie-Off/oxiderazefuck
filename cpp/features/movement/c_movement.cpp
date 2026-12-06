@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstdint>
 
-#include "../../hooks/dobby.h"
 #include "../../interface/rendering/imgui/imgui.h"
 #include "../../sdk/game/c_game.hpp"
 #include "../../sdk/math/c_vector.hpp"
@@ -25,13 +24,6 @@ movement_settings::movement_settings()
 }
 
 namespace {
-
-using rpc_force_position_t = void (*)(void*, Vector3);
-using was_valid_speed_t = bool (*)(void*, Vector3, int32_t, int32_t, bool);
-
-rpc_force_position_t g_orig_rpc_force_position = nullptr;
-was_valid_speed_t g_orig_was_valid_speed = nullptr;
-bool g_hooks_installed = false;
 
 std::atomic<int> g_pad_x{ 0 };
 std::atomic<int> g_pad_y{ 0 };
@@ -57,31 +49,6 @@ void* ptr_field(const void* object, uintptr_t offset)
     void* value = nullptr;
     c_mem::read((uintptr_t)object + offset, value);
     return value;
-}
-
-bool bypass_active()
-{
-    return movement_cfg.noclip || movement_cfg.freeze || movement_cfg.telekill;
-}
-
-void hook_rpc_force_position(void* instance, Vector3 position)
-{
-    if (bypass_active())
-        return;
-
-    if (g_orig_rpc_force_position)
-        g_orig_rpc_force_position(instance, position);
-}
-
-bool hook_was_valid_speed(void* instance, Vector3 velocity, int32_t previous_state, int32_t next_state, bool combining)
-{
-    if (bypass_active())
-        return true;
-
-    if (g_orig_was_valid_speed)
-        return g_orig_was_valid_speed(instance, velocity, previous_state, next_state, combining);
-
-    return true;
 }
 
 void apply_crouch_speed(void* local)
@@ -230,31 +197,10 @@ void apply_noclip(void* local, void* camera)
 
 }
 
-void c_movement::install_hooks()
-{
-    if (g_hooks_installed)
-        return;
-
-    uintptr_t image = c_game::image_base();
-    if (!image)
-        return;
-
-    g_hooks_installed = true;
-
-    DobbyHook((void*)(image + off::PM_RPC_FORCE_POSITION), (void*)hook_rpc_force_position,
-              (void**)&g_orig_rpc_force_position);
-
-    DobbyHook((void*)(image + off::CC_WAS_VALID_SPEED), (void*)hook_was_valid_speed,
-              (void**)&g_orig_was_valid_speed);
-}
-
 void c_movement::on_frame(void* local)
 {
     if (!c_game::ready())
         return;
-
-    if (bypass_active())
-        install_hooks();
 
     if (!local) {
         g_freeze_local = nullptr;

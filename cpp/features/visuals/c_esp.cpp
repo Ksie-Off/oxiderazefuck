@@ -100,7 +100,14 @@ enum {
 };
 
 struct esp_skeleton_frame {
-    esp_screen_point points[B_COUNT];
+    Vector3 points[B_COUNT];
+    bool valid[B_COUNT];
+
+    esp_skeleton_frame()
+    {
+        for (int i = 0; i < B_COUNT; ++i)
+            valid[i] = false;
+    }
 };
 
 struct esp_player_snapshot {
@@ -110,21 +117,17 @@ struct esp_player_snapshot {
     std::string name;
     std::string weapon;
     std::string id;
-    esp_screen_point head;
-    esp_screen_point body;
-    esp_screen_point box_min;
-    esp_screen_point box_max;
-    bool box_valid;
+    Vector3 head_world;
+    Vector3 body_world;
     esp_skeleton_frame skeleton;
-    esp_screen_point hat_rim[12];
-    esp_screen_point hat_apex;
+    Vector3 hat_rim[12];
+    Vector3 hat_apex;
     bool hat_valid;
 
     esp_player_snapshot()
         : distance(0.0f)
         , health(0.0f)
         , max_health(100.0f)
-        , box_valid(false)
         , hat_valid(false)
     {
     }
@@ -268,7 +271,7 @@ int bone_slot(const std::string& name, const bool found[B_COUNT])
     return -1;
 }
 
-esp_skeleton_frame build_skeleton(void* player, void* camera)
+esp_skeleton_frame build_skeleton(void* player)
 {
     esp_skeleton_frame frame;
     bool found[B_COUNT] = { false };
@@ -316,9 +319,9 @@ esp_skeleton_frame build_skeleton(void* player, void* camera)
             int slot = bone_slot(name, found);
             if (slot >= 0 && slot < B_COUNT && !found[slot]) {
                 Vector3 world = c_game::transform_position(child);
-                esp_screen_point point;
-                if (project(camera, world, point)) {
-                    frame.points[slot] = point;
+                if (!world.empty()) {
+                    frame.points[slot] = world;
+                    frame.valid[slot] = true;
                     found[slot] = true;
                 }
             }
@@ -366,17 +369,12 @@ void c_esp::game_tick()
         return;
 
     uint64_t time = now_ms();
-    if (time - g_last_build < 25)
+    if (time - g_last_build < 8)
         return;
     g_last_build = time;
 
-    float screen_width = 0.0f;
-    float screen_height = 0.0f;
-    c_game::get_screen_size(screen_width, screen_height);
-
     auto snapshot = std::make_shared<esp_snapshot>();
-    snapshot->screen_width = screen_width;
-    snapshot->screen_height = screen_height;
+    c_game::get_screen_size(snapshot->screen_width, snapshot->screen_height);
 
     void* local = c_game::local_player();
     if (!local || !c_game::player_alive(local)) {
@@ -384,155 +382,106 @@ void c_esp::game_tick()
         return;
     }
 
-    if (esp_cfg.enabled && screen_width > 1.0f && screen_height > 1.0f) {
-        void* camera = c_game::camera();
+    if (esp_cfg.enabled) {
         Vector3 local_position = c_game::player_body(local);
+        if (local_position.empty()) {
+            publish(snapshot);
+            return;
+        }
 
-        if (camera) {
-            std::vector<void*> players = c_game::players();
-            std::vector<void*> scan_list;
-            snapshot->players.reserve(players.size());
-            scan_list.reserve(players.size());
+        std::vector<void*> players = c_game::players();
+        std::vector<void*> scan_list;
+        snapshot->players.reserve(players.size());
+        scan_list.reserve(players.size());
 
-            float max_distance = esp_cfg.max_distance > 0.0f ? esp_cfg.max_distance : 300.0f;
+        float max_distance = esp_cfg.max_distance > 0.0f ? esp_cfg.max_distance : 300.0f;
 
-            for (void* player : players) {
-                if (!c_game::player_alive(player))
-                    continue;
+        for (void* player : players) {
+            if (!c_game::player_alive(player))
+                continue;
 
-                if (!c_mem::is_object(ptr_field(player, off::PM_CHARACTER_MODEL)))
-                    continue;
+            if (!c_mem::is_object(ptr_field(player, off::PM_CHARACTER_MODEL)))
+                continue;
 
-                Vector3 body_world = c_game::player_body(player);
-                if (body_world.empty())
-                    continue;
+            Vector3 body_world = c_game::player_body(player);
+            if (body_world.empty())
+                continue;
 
-                float distance = local ? Vector3::distance(body_world, local_position) : 0.0f;
-                if (distance > max_distance)
-                    continue;
+            float distance = Vector3::distance(body_world, local_position);
+            if (distance > max_distance)
+                continue;
 
-                esp_player_snapshot entry;
-                entry.distance = distance;
-                entry.health = c_game::player_health(player);
-                entry.max_health = c_game::player_max_health(player);
+            esp_player_snapshot entry;
+            entry.distance = distance;
+            entry.health = c_game::player_health(player);
+            entry.max_health = c_game::player_max_health(player);
+            entry.body_world = body_world;
+            entry.head_world = c_game::player_eyes(player);
+            if (entry.head_world.empty())
+                entry.head_world = body_world + Vector3(0.0f, 1.7f, 0.0f);
 
-                player_string_cache& cache = g_string_cache[player];
-                if (cache.name_time == 0 || time - cache.name_time >= 1500) {
-                    cache.name = c_game::player_name(player);
-                    cache.id = c_game::player_id(player);
-                    cache.name_time = time;
-                }
-                if (cache.weapon_time == 0 || time - cache.weapon_time >= 300) {
-                    cache.weapon = c_game::player_weapon(player);
-                    cache.weapon_time = time;
-                }
-                cache.last_seen = time;
+            player_string_cache& cache = g_string_cache[player];
+            if (cache.name_time == 0 || time - cache.name_time >= 1500) {
+                cache.name = c_game::player_name(player);
+                cache.id = c_game::player_id(player);
+                cache.name_time = time;
+            }
+            if (cache.weapon_time == 0 || time - cache.weapon_time >= 300) {
+                cache.weapon = c_game::player_weapon(player);
+                cache.weapon_time = time;
+            }
+            cache.last_seen = time;
 
-                entry.name = cache.name;
-                entry.weapon = cache.weapon;
-                entry.id = cache.id;
+            entry.name = cache.name;
+            entry.weapon = cache.weapon;
+            entry.id = cache.id;
 
-                Vector3 eyes_world = c_game::player_eyes(player);
+            if (esp_cfg.skeleton) {
+                auto cached = g_skeleton_cache.find(player);
+                if (cached != g_skeleton_cache.end() && time - cached->second.time <= 5000)
+                    entry.skeleton = cached->second.frame;
+            }
 
-                project(camera, eyes_world, entry.head);
-                project(camera, body_world, entry.body);
-
-                if (!entry.head.valid && entry.body.valid)
-                    project(camera, body_world + Vector3(0.0f, 1.7f, 0.0f), entry.head);
-
-                if (!entry.body.valid && entry.head.valid)
-                    project(camera, eyes_world - Vector3(0.0f, 1.7f, 0.0f), entry.body);
-
-                if (entry.head.valid || entry.body.valid) {
-                    float radius = 0.34f;
-                    float bottom = body_world.y - 0.03f;
-                    float top = std::max(eyes_world.y + 0.15f, body_world.y + 1.2f);
-                    top = std::min(top, body_world.y + 2.6f);
-
-                    esp_screen_point corners[8];
-                    int index = 0;
-                    float min_x = 999999.0f;
-                    float min_y = 999999.0f;
-                    float max_x = -999999.0f;
-                    float max_y = -999999.0f;
-                    bool corners_valid = true;
-
-                    for (int xi = 0; xi < 2; ++xi) {
-                        float x = body_world.x + (xi == 0 ? -radius : radius);
-                        for (int yi = 0; yi < 2; ++yi) {
-                            float y = yi == 0 ? bottom : top;
-                            for (int zi = 0; zi < 2; ++zi) {
-                                float z = body_world.z + (zi == 0 ? -radius : radius);
-                                if (!project(camera, Vector3(x, y, z), corners[index])) {
-                                    corners_valid = false;
-                                } else {
-                                    min_x = std::min(min_x, corners[index].x);
-                                    min_y = std::min(min_y, corners[index].y);
-                                    max_x = std::max(max_x, corners[index].x);
-                                    max_y = std::max(max_y, corners[index].y);
-                                }
-                                ++index;
-                            }
-                        }
-                    }
-
-                    if (corners_valid && max_x > min_x && max_y > min_y) {
-                        entry.box_min.x = min_x;
-                        entry.box_min.y = min_y;
-                        entry.box_valid = true;
-                        entry.box_max.x = max_x;
-                        entry.box_max.y = max_y;
-                    }
-                }
-
-                if (esp_cfg.skeleton) {
-                    auto cached = g_skeleton_cache.find(player);
-                    if (cached != g_skeleton_cache.end() && time - cached->second.time <= 5000)
-                        entry.skeleton = cached->second.frame;
-                }
-
-                if (esp_cfg.china_hat) {
-                    void* inventory = ptr_field(player, off::PM_INVENTORY);
-                    if (c_mem::is_object(inventory)) {
-                        void* head = ptr_field(inventory, off::INVENTORY_PLAYER_HEAD);
-                        if (c_mem::is_object(head)) {
-                            void* head_transform = c_game::component_transform(head);
-                            if (head_transform) {
-                                Vector3 base = c_game::transform_position(head_transform);
+            if (esp_cfg.china_hat) {
+                void* inventory = ptr_field(player, off::PM_INVENTORY);
+                if (c_mem::is_object(inventory)) {
+                    void* head = ptr_field(inventory, off::INVENTORY_PLAYER_HEAD);
+                    if (c_mem::is_object(head)) {
+                        void* head_transform = c_game::component_transform(head);
+                        if (head_transform) {
+                            Vector3 base = c_game::transform_position(head_transform);
+                            if (!base.empty()) {
                                 base.y += 0.1f;
-
-                                bool valid = project(camera, Vector3(base.x, base.y + 0.45f, base.z), entry.hat_apex);
+                                entry.hat_apex = Vector3(base.x, base.y + 0.45f, base.z);
 
                                 for (int i = 0; i < 12; ++i) {
                                     float angle = (float)i / 12.0f * 6.2831853f;
-                                    Vector3 rim(base.x + cosf(angle) * 0.325f, base.y, base.z + sinf(angle) * 0.325f);
-                                    if (!project(camera, rim, entry.hat_rim[i]))
-                                        valid = false;
+                                    entry.hat_rim[i] = Vector3(base.x + cosf(angle) * 0.325f, base.y, base.z + sinf(angle) * 0.325f);
                                 }
 
-                                entry.hat_valid = valid;
+                                entry.hat_valid = true;
                             }
                         }
                     }
                 }
-
-                snapshot->players.push_back(std::move(entry));
-                scan_list.push_back(player);
             }
 
-            snapshot->alive = (int)snapshot->players.size();
+            snapshot->players.push_back(std::move(entry));
+            scan_list.push_back(player);
+        }
 
-            if (esp_cfg.skeleton && !scan_list.empty() && time - g_last_scan >= 40) {
-                g_last_scan = time;
-                if (g_scan_cursor >= (int)scan_list.size())
-                    g_scan_cursor = 0;
+        snapshot->alive = (int)snapshot->players.size();
 
-                void* target = scan_list[(size_t)g_scan_cursor++];
-                esp_skeleton_frame frame = build_skeleton(target, camera);
-                skeleton_cache_entry& cached = g_skeleton_cache[target];
-                cached.frame = frame;
-                cached.time = time;
-            }
+        if (esp_cfg.skeleton && !scan_list.empty() && time - g_last_scan >= 40) {
+            g_last_scan = time;
+            if (g_scan_cursor >= (int)scan_list.size())
+                g_scan_cursor = 0;
+
+            void* target = scan_list[(size_t)g_scan_cursor++];
+            esp_skeleton_frame frame = build_skeleton(target);
+            skeleton_cache_entry& cached = g_skeleton_cache[target];
+            cached.frame = frame;
+            cached.time = time;
         }
     }
 
@@ -579,6 +528,10 @@ void c_esp::draw(float width, float height)
     if (width <= 1.0f || height <= 1.0f)
         return;
 
+    void* camera = c_game::camera();
+    if (!camera)
+        return;
+
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     ImFont* font = esp_font ? esp_font : ImGui::GetFont();
     if (!list || !font)
@@ -609,17 +562,29 @@ void c_esp::draw(float width, float height)
     };
 
     for (const esp_player_snapshot& player : snapshot->players) {
+        esp_screen_point head_point;
+        esp_screen_point body_point;
+        if (!project(camera, player.head_world, head_point) || !project(camera, player.body_world, body_point))
+            continue;
+
+        float top_y = std::min(head_point.y, body_point.y);
+        float bottom_y = std::max(head_point.y, body_point.y);
+        float box_height = bottom_y - top_y;
+        float center_x = (head_point.x + body_point.x) * 0.5f;
+        float box_width = box_height * 0.55f;
+        float box_left = center_x - box_width * 0.5f;
+        float box_right = center_x + box_width * 0.5f;
+        bool box_valid = box_height >= 4.0f;
+
         ImU32 box_color = color_from(cfg.color_box);
 
-        if (cfg.box && player.box_valid) {
-            ImVec2 top_left(player.box_min.x, player.box_min.y);
-            ImVec2 bottom_right(player.box_max.x, player.box_max.y);
+        if (cfg.box && box_valid) {
+            ImVec2 top_left(box_left, top_y);
+            ImVec2 bottom_right(box_right, bottom_y);
 
             if (cfg.box_type == ESP_BOX_ROUNDED) {
                 list->AddRect(top_left, bottom_right, box_color, 3.0f, 0, cfg.box_thickness);
             } else {
-                float box_width = bottom_right.x - top_left.x;
-                float box_height = bottom_right.y - top_left.y;
                 float length = std::min(std::max(std::min(box_width, box_height) * 0.25f, 4.0f), 16.0f);
                 float thickness = cfg.box_thickness;
 
@@ -634,23 +599,17 @@ void c_esp::draw(float width, float height)
             }
         }
 
-        if (cfg.line && player.box_valid) {
+        if (cfg.line && box_valid) {
             ImVec2 from(width * 0.5f, height);
-            ImVec2 to(width * 0.5f, player.box_max.y);
+            ImVec2 to(center_x, bottom_y);
 
             if (cfg.line_from == ESP_LINE_TOP)
-                to = ImVec2((player.box_min.x + player.box_max.x) * 0.5f, player.box_min.y);
+                to = ImVec2(center_x, top_y);
             else if (cfg.line_from == ESP_LINE_CENTER)
-                to = ImVec2((player.box_min.x + player.box_max.x) * 0.5f, (player.box_min.y + player.box_max.y) * 0.5f);
-            else
-                to = ImVec2((player.box_min.x + player.box_max.x) * 0.5f, player.box_max.y);
+                to = ImVec2(center_x, top_y + box_height * 0.5f);
 
             list->AddLine(from, to, color_from(cfg.color_line), cfg.line_thickness);
         }
-
-        float center_x = player.box_valid ? (player.box_min.x + player.box_max.x) * 0.5f : player.head.x;
-        float top_y = player.box_valid ? player.box_min.y : player.head.y;
-        float bottom_y = player.box_valid ? player.box_max.y : player.body.y;
 
         if (cfg.name && !player.name.empty()) {
             float text_size = name_size;
@@ -691,17 +650,16 @@ void c_esp::draw(float width, float height)
             float fraction = player.max_health > 0.0f ? player.health / player.max_health : 0.0f;
             fraction = std::max(0.0f, std::min(1.0f, fraction));
 
-            if (player.box_valid && (cfg.hp_style == ESP_HP_BAR || cfg.hp_style == ESP_HP_BOTH)) {
+            if (box_valid && (cfg.hp_style == ESP_HP_BAR || cfg.hp_style == ESP_HP_BOTH)) {
                 float bar_width = 3.0f;
-                float bar_x = player.box_min.x - bar_width - 3.0f;
-                float box_height = player.box_max.y - player.box_min.y;
+                float bar_x = box_left - bar_width - 3.0f;
 
-                list->AddRectFilled(ImVec2(bar_x - 1.0f, player.box_min.y - 1.0f),
-                                    ImVec2(bar_x + bar_width + 1.0f, player.box_max.y + 1.0f),
+                list->AddRectFilled(ImVec2(bar_x - 1.0f, top_y - 1.0f),
+                                    ImVec2(bar_x + bar_width + 1.0f, bottom_y + 1.0f),
                                     IM_COL32(0, 0, 0, 170));
 
-                float fill_top = player.box_min.y + box_height * (1.0f - fraction);
-                list->AddRectFilled(ImVec2(bar_x, fill_top), ImVec2(bar_x + bar_width, player.box_max.y),
+                float fill_top = top_y + box_height * (1.0f - fraction);
+                list->AddRectFilled(ImVec2(bar_x, fill_top), ImVec2(bar_x + bar_width, bottom_y),
                                     color_from(cfg.color_health));
             }
 
@@ -715,26 +673,42 @@ void c_esp::draw(float width, float height)
 
         if (cfg.skeleton) {
             for (const auto& chain : chains) {
-                const esp_screen_point& a = player.skeleton.points[chain[0]];
-                const esp_screen_point& b = player.skeleton.points[chain[1]];
-                if (!a.valid || !b.valid)
+                if (!player.skeleton.valid[chain[0]] || !player.skeleton.valid[chain[1]])
                     continue;
+
+                esp_screen_point a;
+                esp_screen_point b;
+                if (!project(camera, player.skeleton.points[chain[0]], a) ||
+                    !project(camera, player.skeleton.points[chain[1]], b))
+                    continue;
+
                 list->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), color_from(cfg.color_skeleton), 1.3f);
             }
         }
 
         if (cfg.china_hat && player.hat_valid) {
             ImU32 hat_color = color_from(cfg.color_hat);
-            ImVec2 apex(player.hat_apex.x, player.hat_apex.y);
+            esp_screen_point apex;
+            esp_screen_point rim[12];
+            bool hat_valid = project(camera, player.hat_apex, apex);
 
             for (int i = 0; i < 12; ++i) {
-                int next = (i + 1) % 12;
-                ImVec2 from(player.hat_rim[i].x, player.hat_rim[i].y);
-                ImVec2 to(player.hat_rim[next].x, player.hat_rim[next].y);
+                if (!project(camera, player.hat_rim[i], rim[i]))
+                    hat_valid = false;
+            }
 
-                list->AddLine(from, to, hat_color, 1.2f);
-                if ((i % 3) == 0)
-                    list->AddLine(from, apex, hat_color, 1.2f);
+            if (hat_valid) {
+                ImVec2 apex_point(apex.x, apex.y);
+
+                for (int i = 0; i < 12; ++i) {
+                    int next = (i + 1) % 12;
+                    ImVec2 from(rim[i].x, rim[i].y);
+                    ImVec2 to(rim[next].x, rim[next].y);
+
+                    list->AddLine(from, to, hat_color, 1.2f);
+                    if ((i % 3) == 0)
+                        list->AddLine(from, apex_point, hat_color, 1.2f);
+                }
             }
         }
     }
