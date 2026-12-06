@@ -13,9 +13,11 @@
 #include "sdk/framework/c_framework.hpp"
 #include "sdk/base/c_base.hpp"
 #include "sdk/math/c_vector.hpp"
-#include "sdk/camera/c_camera.hpp"
-#include "sdk/players/c_player.hpp"
+#include "sdk/memory/c_mem.hpp"
+#include "sdk/game/c_game.hpp"
 
 #include "features/combat/c_aimbot.hpp"
 #include "features/visuals/c_esp.hpp"
 #include "features/movement/c_movement.hpp"
+#include "features/farm/c_farm.hpp"
+#include "features/world/c_world.hpp"
