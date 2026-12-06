@@ -27,6 +27,8 @@ using il2cpp_class_from_name_t = void* (*)(void*, const char*, const char*);
 using il2cpp_class_get_field_from_name_t = void* (*)(void*, const char*);
 using il2cpp_field_static_get_value_t = void (*)(void*, void*);
 using il2cpp_string_new_t = void* (*)(const char*);
+using il2cpp_gchandle_new_t = void* (*)(void*, bool);
+using il2cpp_gchandle_free_t = void (*)(void*);
 
 struct il2cpp_api_t {
     il2cpp_domain_get_t domain_get = nullptr;
@@ -36,6 +38,8 @@ struct il2cpp_api_t {
     il2cpp_class_get_field_from_name_t class_get_field_from_name = nullptr;
     il2cpp_field_static_get_value_t field_static_get_value = nullptr;
     il2cpp_string_new_t string_new = nullptr;
+    il2cpp_gchandle_new_t gchandle_new = nullptr;
+    il2cpp_gchandle_free_t gchandle_free = nullptr;
     bool resolved = false;
 };
 
@@ -77,6 +81,8 @@ void resolve_il2cpp()
     resolve_symbol(handle, "il2cpp_class_get_field_from_name", (void**)&g_api.class_get_field_from_name);
     resolve_symbol(handle, "il2cpp_field_static_get_value", (void**)&g_api.field_static_get_value);
     resolve_symbol(handle, "il2cpp_string_new", (void**)&g_api.string_new);
+    resolve_symbol(handle, "il2cpp_gchandle_new", (void**)&g_api.gchandle_new);
+    resolve_symbol(handle, "il2cpp_gchandle_free", (void**)&g_api.gchandle_free);
 }
 
 std::atomic<uintptr_t> g_image_base{ 0 };
@@ -127,6 +133,23 @@ void* ptr_field(const void* object, uintptr_t offset)
 
 std::string cleaned(std::string value)
 {
+    std::string stripped;
+    stripped.reserve(value.size());
+
+    for (size_t i = 0; i < value.size();) {
+        if (value[i] == '<') {
+            size_t end = value.find('>', i + 1);
+            if (end != std::string::npos) {
+                i = end + 1;
+                continue;
+            }
+        }
+        stripped.push_back(value[i]);
+        ++i;
+    }
+
+    value.swap(stripped);
+
     size_t start = 0;
     while (start < value.size() && (value[start] == ' ' || value[start] == '\t' || value[start] == '\r' || value[start] == '\n'))
         ++start;
@@ -151,6 +174,9 @@ std::mutex g_note_mutex;
 std::string g_note;
 
 std::map<std::string, void*> g_type_cache;
+std::map<std::string, void*> g_type_handles;
+std::map<std::string, void*> g_tag_strings;
+std::map<std::string, void*> g_tag_handles;
 std::map<std::string, void*> g_class_cache;
 
 void* il2cpp_class(const char* name, const char* namespaze)
@@ -882,6 +908,12 @@ void* c_game::find_type(const char* name)
     if (type)
         g_type_cache[name] = type;
 
+    if (type && g_api.gchandle_new && g_type_handles.find(name) == g_type_handles.end()) {
+        void* handle = g_api.gchandle_new(type, false);
+        if (handle)
+            g_type_handles[name] = handle;
+    }
+
     return type;
 }
 
@@ -893,10 +925,34 @@ std::vector<void*> c_game::players_by_tag(const char* tag)
 
     void* type = find_type("PlayerManager");
     void* local = local_player();
-    void* tag_string = g_api.string_new(tag);
+    void* tag_string = nullptr;
+    std::string tag_key = tag ? tag : "";
+
+    if (g_api.gchandle_new) {
+        auto cached = g_tag_strings.find(tag_key);
+        if (cached != g_tag_strings.end()) {
+            tag_string = cached->second;
+        } else {
+            tag_string = g_api.string_new(tag);
+            if (tag_string) {
+                void* handle = g_api.gchandle_new(tag_string, false);
+                if (handle) {
+                    g_tag_strings[tag_key] = tag_string;
+                    g_tag_handles[tag_key] = handle;
+                }
+            }
+        }
+    } else {
+        tag_string = g_api.string_new(tag);
+    }
+
     void* array = nullptr;
     if (tag_string)
         array = fn<void* (*)(void*)>(off::GAMEOBJECT_FIND_BY_TAG)(tag_string);
+
+    void* array_handle = nullptr;
+    if (c_mem::is_object(array) && g_api.gchandle_new)
+        array_handle = g_api.gchandle_new(array, false);
 
     if (c_mem::is_object(array) && c_mem::is_object(type)) {
         int32_t count = 0;
@@ -931,6 +987,9 @@ std::vector<void*> c_game::players_by_tag(const char* tag)
             }
         }
     }
+
+    if (array_handle && g_api.gchandle_free)
+        g_api.gchandle_free(array_handle);
 
     if (out.empty()) {
         std::vector<void*> all;

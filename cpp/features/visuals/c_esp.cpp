@@ -102,7 +102,7 @@ void c_esp::game_tick()
         return;
     g_last_build = time;
 
-    if (time - g_last_tag_scan >= 500 || g_tag_players.empty()) {
+    if (time - g_last_tag_scan >= 250 || g_tag_players.empty()) {
         g_tag_players = c_game::players_by_tag("Player");
         g_last_tag_scan = time;
     }
@@ -110,7 +110,9 @@ void c_esp::game_tick()
     auto snapshot = std::make_shared<esp_snapshot>();
     c_game::get_screen_size(snapshot->screen_width, snapshot->screen_height);
 
-    void* local = c_game::local_player();
+    void* local = c_game::cached_local();
+    if (!local)
+        local = c_game::local_player();
     void* camera = c_game::camera();
 
     if (esp_cfg.enabled && local && camera && snapshot->screen_width > 1.0f && snapshot->screen_height > 1.0f) {

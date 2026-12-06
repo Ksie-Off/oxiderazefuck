@@ -90,15 +90,15 @@ static bool MenDeal = false;
 + (void)showChange:(BOOL)open
 {
     MenDeal = open;
-    if (MenDeal)
-        c_aimbot::set_bind_active(false);
+    c_aimbot::set_bind_down(false);
+    c_aimbot::set_bind_active(false);
 }
 
 + (void)toggleMenu
 {
     MenDeal = !MenDeal;
-    if (MenDeal)
-        c_aimbot::set_bind_active(false);
+    c_aimbot::set_bind_down(false);
+    c_aimbot::set_bind_active(false);
 }
 
 + (BOOL)menuOpen
@@ -144,7 +144,7 @@ static bool MenDeal = false;
             }
         }
 
-        c_aimbot::set_bind_active(inside);
+        c_aimbot::set_bind_down(inside);
         return;
     }
 
@@ -233,16 +233,24 @@ static bool MenDeal = false;
 
             ImGui::Separator();
 
-            ImGui::Checkbox("Aim", &aimbot_cfg.enabled);
+            ImGui::Checkbox("Enable", &aimbot_cfg.enabled);
+            ImGui::Checkbox("Show FOV", &aimbot_cfg.show_fov);
+            ImGui::Checkbox("Bind", &aimbot_cfg.bind);
             ImGui::SliderFloat("FOV", &aimbot_cfg.fov, 0.0f, 120.0f, "%.0f");
+            ImGui::SliderFloat("Smooth", &aimbot_cfg.smooth, 1.0f, 20.0f, "%.1f");
+
+            const char* bind_modes[] = { "Hold", "Toggle" };
+            ImGui::Combo("Mode", &aimbot_cfg.bind_mode, bind_modes, 2);
 
             ImGui::End();
         }
 
         c_esp::draw(io.DisplaySize.x, io.DisplaySize.y);
 
-        if (!MenDeal)
+        if (!MenDeal) {
+            c_aimbot::draw_fov(io.DisplaySize.x, io.DisplaySize.y);
             c_aimbot::draw_bind(io.DisplaySize.x, io.DisplaySize.y);
+        }
 
         ImGui::Render();
         ImDrawData* draw_data = ImGui::GetDrawData();

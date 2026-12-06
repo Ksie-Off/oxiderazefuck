@@ -5,7 +5,11 @@ struct Vector3;
 
 struct aimbot_settings {
     bool enabled;
+    bool show_fov;
+    bool bind;
+    int bind_mode;
     float fov;
+    float smooth;
 
     aimbot_settings();
 };
@@ -18,9 +22,11 @@ public:
     static void reset();
     static bool aim_at(void* mouse_look, const Vector3& target);
     static void draw_bind(float width, float height);
+    static void draw_fov(float width, float height);
     static bool bind_hit(float x, float y, float width, float height);
     static bool bind_active();
     static void set_bind_active(bool active);
+    static void set_bind_down(bool down);
 };
 
 #endif // C_AIMBOT_HPP

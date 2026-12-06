@@ -13,7 +13,11 @@ aimbot_settings aimbot_cfg;
 
 aimbot_settings::aimbot_settings()
     : enabled(false)
+    , show_fov(false)
+    , bind(true)
+    , bind_mode(1)
     , fov(60.0f)
+    , smooth(5.0f)
 {
 }
 
@@ -22,6 +26,7 @@ namespace {
 constexpr float BIND_RADIUS = 36.0f;
 
 std::atomic<bool> g_bind_active{ false };
+std::atomic<bool> g_bind_down{ false };
 
 void* ptr_field(const void* object, uintptr_t offset)
 {
@@ -105,24 +110,37 @@ bool apply_mouse_aim(void* mouse_look, const Vector3& target)
     float desired_yaw = atan2f(direction.x, direction.z) * 57.29578f;
     float desired_pitch = -asinf(direction.y / length) * 57.29578f;
 
-    Vector2 current;
-    if (!c_mem::read((uintptr_t)mouse_look + off::ML_LOOK_ANGLES, current))
+    float* look_angles = reinterpret_cast<float*>(reinterpret_cast<uintptr_t>(mouse_look) + off::ML_LOOK_ANGLES);
+    float current_pitch = look_angles[0];
+    float current_yaw = look_angles[1];
+
+    if (!std::isfinite(current_pitch) || !std::isfinite(current_yaw))
         return false;
 
-    float delta_yaw = desired_yaw - current.y;
+    float delta_yaw = desired_yaw - current_yaw;
     if (delta_yaw > 180.0f)
         delta_yaw -= 360.0f;
     else if (delta_yaw < -180.0f)
         delta_yaw += 360.0f;
 
-    float pitch = desired_pitch;
+    float smooth = aimbot_cfg.smooth;
+    if (smooth < 1.0f)
+        smooth = 1.0f;
+    else if (smooth > 20.0f)
+        smooth = 20.0f;
+
+    float alpha = 1.0f / smooth;
+    float pitch = current_pitch + (desired_pitch - current_pitch) * alpha;
+    float yaw = current_yaw + delta_yaw * alpha;
+
     if (pitch > 89.0f)
         pitch = 89.0f;
     else if (pitch < -89.0f)
         pitch = -89.0f;
 
-    Vector2 updated(pitch, current.y + delta_yaw);
-    return c_mem::write((uintptr_t)mouse_look + off::ML_LOOK_ANGLES, &updated, sizeof(updated));
+    look_angles[0] = pitch;
+    look_angles[1] = yaw;
+    return true;
 }
 
 }
@@ -132,14 +150,23 @@ void c_aimbot::on_frame(void* local)
     if (!c_game::ready())
         return;
 
-    if (!aimbot_cfg.enabled || !g_bind_active.load(std::memory_order_relaxed))
+    if (!aimbot_cfg.enabled) {
+        g_bind_active.store(false, std::memory_order_relaxed);
+        g_bind_down.store(false, std::memory_order_relaxed);
         return;
+    }
+
+    if (!aimbot_cfg.bind) {
+        g_bind_active.store(false, std::memory_order_relaxed);
+    } else if (!g_bind_active.load(std::memory_order_relaxed)) {
+        return;
+    }
 
     if (!local || !c_game::player_alive(local))
         return;
 
     void* mouse_look = ptr_field(local, off::PM_MOUSELOOK);
-    if (!c_mem::is_object(mouse_look))
+    if (!c_mem::is_object(mouse_look) || c_mem::klass_name(mouse_look) != "MouseLook")
         return;
 
     void* camera = c_game::camera();
@@ -151,6 +178,7 @@ void c_aimbot::on_frame(void* local)
 void c_aimbot::reset()
 {
     g_bind_active.store(false, std::memory_order_relaxed);
+    g_bind_down.store(false, std::memory_order_relaxed);
 }
 
 bool c_aimbot::aim_at(void* mouse_look, const Vector3& target)
@@ -163,7 +191,7 @@ bool c_aimbot::aim_at(void* mouse_look, const Vector3& target)
 
 void c_aimbot::draw_bind(float width, float height)
 {
-    if (!aimbot_cfg.enabled || width <= 1.0f || height <= 1.0f)
+    if (!aimbot_cfg.enabled || !aimbot_cfg.bind || width <= 1.0f || height <= 1.0f)
         return;
 
     ImDrawList* list = ImGui::GetForegroundDrawList();
@@ -174,10 +202,9 @@ void c_aimbot::draw_bind(float width, float height)
     float y = 0.0f;
     bind_center(width, height, x, y);
 
-    list->AddCircleFilled(ImVec2(x, y), BIND_RADIUS, IM_COL32(255, 255, 255, 245), 48);
-
-    if (g_bind_active.load(std::memory_order_relaxed))
-        list->AddCircle(ImVec2(x, y), BIND_RADIUS - 3.0f, IM_COL32(40, 40, 40, 220), 48, 3.0f);
+    bool active = g_bind_active.load(std::memory_order_relaxed);
+    list->AddCircleFilled(ImVec2(x, y), BIND_RADIUS, IM_COL32(255, 255, 255, active ? 255 : 230), 48);
+    list->AddCircle(ImVec2(x, y), BIND_RADIUS, IM_COL32(0, 0, 0, active ? 220 : 90), 48, active ? 3.0f : 1.5f);
 
     ImFont* font = ImGui::GetFont();
     float size = 15.0f;
@@ -186,9 +213,27 @@ void c_aimbot::draw_bind(float width, float height)
     list->AddText(font, size, ImVec2(x - text_size.x * 0.5f, y - text_size.y * 0.5f), IM_COL32(0, 0, 0, 255), label);
 }
 
+void c_aimbot::draw_fov(float width, float height)
+{
+    if (!aimbot_cfg.enabled || !aimbot_cfg.show_fov || aimbot_cfg.fov <= 0.0f)
+        return;
+
+    ImGuiIO& io = ImGui::GetIO();
+    if (width <= 1.0f || height <= 1.0f) {
+        width = io.DisplaySize.x;
+        height = io.DisplaySize.y;
+    }
+
+    if (width <= 1.0f || height <= 1.0f)
+        return;
+
+    ImGui::GetBackgroundDrawList()->AddCircle(ImVec2(width * 0.5f, height * 0.5f),
+                                              aimbot_cfg.fov, IM_COL32(255, 255, 255, 140), 64, 1.5f);
+}
+
 bool c_aimbot::bind_hit(float x, float y, float width, float height)
 {
-    if (!aimbot_cfg.enabled || width <= 1.0f || height <= 1.0f)
+    if (!aimbot_cfg.enabled || !aimbot_cfg.bind || width <= 1.0f || height <= 1.0f)
         return false;
 
     float cx = 0.0f;
@@ -209,4 +254,21 @@ bool c_aimbot::bind_active()
 void c_aimbot::set_bind_active(bool active)
 {
     g_bind_active.store(active, std::memory_order_relaxed);
+}
+
+void c_aimbot::set_bind_down(bool down)
+{
+    if (!aimbot_cfg.enabled || !aimbot_cfg.bind) {
+        g_bind_down.store(false, std::memory_order_relaxed);
+        g_bind_active.store(false, std::memory_order_relaxed);
+        return;
+    }
+
+    bool was_down = g_bind_down.exchange(down, std::memory_order_relaxed);
+
+    if (aimbot_cfg.bind_mode == 0) {
+        g_bind_active.store(down, std::memory_order_relaxed);
+    } else if (down && !was_down) {
+        g_bind_active.store(!g_bind_active.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    }
 }

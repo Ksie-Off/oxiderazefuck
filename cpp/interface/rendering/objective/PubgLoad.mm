@@ -41,7 +41,7 @@ UIWindow *mainWindow;
 {
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] init];
     tap.numberOfTapsRequired = 2;
-    tap.numberOfTouchesRequired = 2;
+    tap.numberOfTouchesRequired = 3;
     [[JHPP currentViewController].view addGestureRecognizer:tap];
     [tap addTarget:self action:@selector(toggleMenu)];
 }
